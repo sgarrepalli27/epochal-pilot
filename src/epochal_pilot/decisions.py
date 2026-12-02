@@ -36,7 +36,8 @@ from collections.abc import Callable
 from typing import Any
 
 from epochal_pilot.cache import Cache
-from epochal_pilot.jev import ATOMIC_NOULS, CHOICE_CRITERIA, FORECAST_INSTRUCTIONS, FORECAST_QUESTION
+from epochal_pilot.domain import QuestionSpec, generic_spec
+from epochal_pilot.jev import FORECAST_QUESTION
 from epochal_pilot.net import HTTPError, post_json
 from epochal_pilot.providers import ROLE_SYSTEM_ONE, Predictor, PredictResult, register, result_from_choice
 
@@ -56,33 +57,35 @@ def cost_usd(input_tokens: int, *, cached_tokens: int = 0, price: float = PRICE_
     return billed / 1_000_000 * price
 
 
-def openai_questions(options: list[str], *, atomics: bool = True) -> list[dict]:
+def openai_questions(options: list[str], spec: QuestionSpec | None = None, *, atomics: bool = True) -> list[dict]:
     """OpenAI Decisions: questions is an array; yes/no is ``predicate``."""
+    spec = spec or generic_spec(options)
     qs: list[dict] = [
         {
             "type": "choice",
             "name": FORECAST_QUESTION,
-            "instructions": FORECAST_INSTRUCTIONS,
-            "choices": [{"value": c, "description": CHOICE_CRITERIA.get(c, c)} for c in options],
+            "instructions": spec.instructions,
+            "choices": [{"value": c, "description": spec.criteria.get(c, c)} for c in options],
         }
     ]
     if atomics:
-        for name, inst in ATOMIC_NOULS.items():
+        for name, inst in spec.atomics.items():
             qs.append({"type": "predicate", "name": name, "instructions": inst})
     return qs
 
 
-def gemini_questions(options: list[str], *, atomics: bool = True) -> dict[str, dict]:
+def gemini_questions(options: list[str], spec: QuestionSpec | None = None, *, atomics: bool = True) -> dict[str, dict]:
     """Gemini Decisions: questions is a name -> question map; yes/no is ``noul``."""
+    spec = spec or generic_spec(options)
     qs: dict[str, dict] = {
         FORECAST_QUESTION: {
             "type": "choice",
-            "instructions": FORECAST_INSTRUCTIONS,
-            "criteria": {c: CHOICE_CRITERIA.get(c, c) for c in options},
+            "instructions": spec.instructions,
+            "criteria": {c: spec.criteria.get(c, c) for c in options},
         }
     }
     if atomics:
-        for name, inst in ATOMIC_NOULS.items():
+        for name, inst in spec.atomics.items():
             qs[name] = {"type": "noul", "instructions": inst}
     return qs
 
@@ -167,10 +170,11 @@ def _usage(raw: dict, *, flavor: str) -> dict[str, int]:
     }
 
 
-def atomic_from_answers(by_name: dict[str, dict]) -> dict[str, float]:
+def atomic_from_answers(by_name: dict[str, dict], names) -> dict[str, float]:
     """Record yes/no atomics as a common {name: P(yes)} map (predicate.probability or noul)."""
+    keys = names.keys() if isinstance(names, dict) else names
     out: dict[str, float] = {}
-    for name in ATOMIC_NOULS:
+    for name in keys:
         ans = by_name.get(name) or {}
         typ = ans.get("type")
         try:
@@ -222,18 +226,27 @@ class DecisionsClient:
             return {"x-goog-api-key": self._key or "", "Accept": "application/json"}
         return {"Authorization": f"Bearer {self._key or ''}", "Accept": "application/json"}
 
-    def decide(self, *, model: str, state: Any, options: list[str], atomics: bool = True) -> dict:
+    def decide(
+        self,
+        *,
+        model: str,
+        state: Any,
+        options: list[str],
+        atomics: bool = True,
+        question_spec: QuestionSpec | None = None,
+    ) -> dict:
+        spec = question_spec or generic_spec(options)
         if self.flavor == "gemini":
             body = {
                 "model": model,
                 "input": gemini_input(state),
-                "questions": gemini_questions(options, atomics=atomics),
+                "questions": gemini_questions(options, spec, atomics=atomics),
             }
         else:
             body = {
                 "model": model,
                 "input": openai_input(state),
-                "questions": openai_questions(options, atomics=atomics),
+                "questions": openai_questions(options, spec, atomics=atomics),
             }
         cache_key = None
         if self.cache is not None:
@@ -257,7 +270,9 @@ class DecisionsClient:
         return post_json(url, body, headers=headers, timeout=self.timeout)
 
 
-def parse_choice(raw: dict, options: list[str], *, flavor: str) -> tuple[str | None, dict[str, float], dict]:
+def parse_choice(
+    raw: dict, options: list[str], *, flavor: str, atomic_names=()
+) -> tuple[str | None, dict[str, float], dict]:
     """Return (answer, probabilities, extras) for the forecast question. Raises on refusal."""
     if flavor == "gemini":
         feedback = raw.get("prompt_feedback") or raw.get("promptFeedback") or {}
@@ -270,7 +285,7 @@ def parse_choice(raw: dict, options: list[str], *, flavor: str) -> tuple[str | N
         answer, probs = _probs_from_gemini_choice(ans)
         extras = {
             "confidence": ans.get("confidence"),
-            "judgments": atomic_from_answers(by_name),
+            "judgments": atomic_from_answers(by_name, atomic_names),
             "model": raw.get("model"),
         }
         return answer, probs, extras
@@ -284,7 +299,7 @@ def parse_choice(raw: dict, options: list[str], *, flavor: str) -> tuple[str | N
     answer, probs = _probs_from_openai_choice(ans)
     extras = {
         "confidence": ans.get("confidence"),
-        "judgments": atomic_from_answers(by_name),
+        "judgments": atomic_from_answers(by_name, atomic_names),
         "model": raw.get("model"),
     }
     return answer, probs, extras
@@ -296,17 +311,19 @@ class DecisionsPredictor(Predictor):
     role = ROLE_SYSTEM_ONE
     label = "official Decisions API (System One)"
 
-    def __init__(self, client: DecisionsClient, model: str):
+    def __init__(self, client: DecisionsClient, model: str, question_spec: QuestionSpec | None = None):
         self.client = client
         self.model = model
+        self.question_spec = question_spec
 
     def __repr__(self) -> str:
         return f"DecisionsPredictor(flavor={self.client.flavor!r}, model={self.model!r}, client={self.client!r})"
 
     def predict(self, state: Any, question: str, options: list[str]) -> PredictResult:
-        raw = self.client.decide(model=self.model, state=state, options=options)
+        spec = self.question_spec or generic_spec(options)
+        raw = self.client.decide(model=self.model, state=state, options=options, question_spec=spec)
         flavor = self.client.flavor
-        answer, probs, extras = parse_choice(raw, options, flavor=flavor)
+        answer, probs, extras = parse_choice(raw, options, flavor=flavor, atomic_names=spec.atomics)
         usage = _usage(raw, flavor="gemini" if flavor == "gemini" else "openai")
         provider = {"openai": "openai-decisions", "gemini": "gemini-decisions"}[flavor]
         calibrated = flavor == "gemini"  # only Gemini's docs claim calibrated probabilities
@@ -413,7 +430,8 @@ class OpenAIDecisionsPredictor(DecisionsPredictor):
 
     def __init__(self, api_key: str | None, model: str, **kwargs):
         endpoint = kwargs.pop("endpoint", None)
-        super().__init__(DecisionsClient("openai", api_key, endpoint=endpoint, **kwargs), model)
+        spec = kwargs.pop("question_spec", None)
+        super().__init__(DecisionsClient("openai", api_key, endpoint=endpoint, **kwargs), model, question_spec=spec)
 
 
 @register("gemini-decisions")
@@ -424,4 +442,5 @@ class GeminiDecisionsPredictor(DecisionsPredictor):
     def __init__(self, api_key: str | None, model: str, **kwargs):
         kwargs.pop("endpoint", None)
         kwargs.pop("api", None)
-        super().__init__(DecisionsClient("gemini", api_key, **kwargs), model)
+        spec = kwargs.pop("question_spec", None)
+        super().__init__(DecisionsClient("gemini", api_key, **kwargs), model, question_spec=spec)

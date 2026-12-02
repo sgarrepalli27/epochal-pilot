@@ -17,8 +17,8 @@ from typing import Any
 from epochal_pilot import __version__
 from epochal_pilot.agent import Forecast, normalise_probs
 from epochal_pilot.cache import Cache
+from epochal_pilot.domain import QuestionSpec, generic_spec
 from epochal_pilot.net import HTTPError, post_json
-from epochal_pilot.rules import RULES_TEXT, RuleSignals
 from epochal_pilot.scenario import LETTERS
 
 SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone"
@@ -26,36 +26,6 @@ DEFAULT_MODEL = "jev-latest"
 # https://docs.typesafe.ai/models — Jev 1.14 / 1.13, input tokens only; output is free.
 PRICE_PER_MTOK = 0.042
 FORECAST_QUESTION = "forecast"
-
-# Atomic Noul questions recorded alongside the Choice (not used to invent the forecast).
-ATOMIC_NOULS = {
-    "statement_hawkish": "Does the latest FOMC statement signal that higher policy rates are likely soon?",
-    "inflation_well_above_2": "Is core inflation (PCE preferred, otherwise CPI) well above the 2% goal?",
-    "labor_weakening": "Is the labour market weakening (unemployment rising or payrolls soft)?",
-    "shock_present": "Is a material shock present (pandemic, bank stress, financial turmoil)?",
-}
-
-FORECAST_INSTRUCTIONS = """\
-Based only on the state, what will the net change in the FOMC's federal funds target range be
-between the as-of date and the forecast (quarter-end) date?
-
-Use the documents, the derived facts, and any rule-analysis outputs in the state. Do not use
-knowledge of events after the as-of date, including what the Federal Reserve actually decided later.
-
-The forecast is the NET change over every decision between the as-of date and quarter-end.
-An SEP year-end median is a calendar-year projection, not the quarter-end outcome.
-"""
-
-CHOICE_CRITERIA = {
-    "Cut 100+ bp": "The target range at quarter-end is 100 basis points or more lower than on the as-of date (net).",
-    "Cut 75 bp": "The range is 75 basis points lower at quarter-end (net).",
-    "Cut 50 bp": "The range is 50 basis points lower at quarter-end (net).",
-    "Cut 25 bp": "The range is 25 basis points lower at quarter-end (net).",
-    "No change": "The range at quarter-end is the same as on the as-of date (net 0 bp).",
-    "Hike 25 bp": "The range is 25 basis points higher at quarter-end (net).",
-    "Hike 50 bp": "The range is 50 basis points higher at quarter-end (net).",
-    "Hike 75+ bp": "The range is 75 basis points or more higher at quarter-end (net).",
-}
 
 
 Transport = Callable[[str, dict, dict], dict]
@@ -65,17 +35,20 @@ def cost_usd(input_tokens: int) -> float:
     return input_tokens / 1_000_000 * PRICE_PER_MTOK
 
 
-def forecast_questions(choices: list[str], *, atomics: bool = True) -> dict[str, dict]:
-    criteria = {c: CHOICE_CRITERIA.get(c, c) for c in choices}
+def forecast_questions(
+    choices: list[str], spec: QuestionSpec | None = None, *, atomics: bool = True
+) -> dict[str, dict]:
+    """Choice question plus any yes/no atomics the scenario's domain asked for."""
+    spec = spec or generic_spec(choices)
     questions: dict[str, dict] = {
         FORECAST_QUESTION: {
             "type": "choice",
-            "instructions": FORECAST_INSTRUCTIONS,
-            "criteria": criteria,
+            "instructions": spec.instructions,
+            "criteria": {c: spec.criteria.get(c, c) for c in choices},
         }
     }
     if atomics:
-        for name, inst in ATOMIC_NOULS.items():
+        for name, inst in spec.atomics.items():
             questions[name] = {"type": "noul", "instructions": inst}
     return questions
 
@@ -84,24 +57,29 @@ def build_state(
     *,
     as_of: str,
     target: str,
-    range_at_asof: str,
     question: str,
-    meetings: str,
-    derived_facts: str,
     documents: list[dict],
-    signals: RuleSignals | None,
     include_docs: bool,
     include_rules: bool,
+    derived_facts: str = "",
+    extras: dict | None = None,
+    rule_analysis: dict | None = None,
+    rules_text: str = "",
     max_chars_per_doc: int = 4500,
 ) -> dict[str, Any]:
-    """Assemble the System One ``state`` object (step 4). Blind runs omit docs, derived facts, and rules."""
+    """Assemble the System One ``state`` object. Blind runs omit docs, derived facts, and rules.
+
+    ``extras`` is whatever the scenario domain says was already public at T (a policy range, a
+    calendar). The core does not name those fields.
+    """
     state: dict[str, Any] = {
         "as_of": as_of[:10],
         "forecast_date": target,
-        "policy_range": range_at_asof,
         "question": question,
-        "scheduled_meetings_before_target": meetings,
     }
+    for key, value in (extras or {}).items():
+        if value not in (None, ""):
+            state[key] = value
     if include_docs:
         if derived_facts:
             state["derived_facts"] = derived_facts
@@ -115,9 +93,10 @@ def build_state(
                 }
                 for d in documents
             ]
-    if include_rules and signals is not None:
-        state["rule_analysis"] = signals.as_state()
-        state["business_rules"] = RULES_TEXT
+    if include_rules and rule_analysis is not None:
+        state["rule_analysis"] = rule_analysis
+        if rules_text:
+            state["business_rules"] = rules_text
     return state
 
 
@@ -238,9 +217,11 @@ def forecast_from_choice(resp: JevResponse, choices: list[str], question: str = 
     )
 
 
-def atomic_judgments(resp: JevResponse) -> dict[str, float]:
+def atomic_judgments(resp: JevResponse, names) -> dict[str, float]:
+    """Record yes/no atomics the domain asked for. ``names`` is a dict or any iterable of keys."""
+    keys = names.keys() if isinstance(names, dict) else names
     out: dict[str, float] = {}
-    for name in ATOMIC_NOULS:
+    for name in keys:
         ans = resp.answers.get(name) or {}
         if ans.get("type") == "noul" and ans.get("noul") is not None:
             try:

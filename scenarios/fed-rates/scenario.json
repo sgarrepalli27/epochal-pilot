@@ -1,23 +1,65 @@
 {
-  "description": "FOMC rate decisions, Jan 2024 - Oct 2026 (23 meetings; 10 after Sep 2025). Predict the decision from the web, or from public Fed/BLS documents, as of N days before.",
-  "events": "events.csv",
-  "choices": ["Hold", "Cut 25 bp", "Cut 50 bp", "Cut 75 bp", "Hike 25 bp"],
-  "lead_days": 7,
-  "modes": ["gated"],
-  "prompts": {"gated": "prompt_gated.md", "ungated": "prompt_ungated.md"},
-  "shuffle": true,
-  "num_results": 10,
-  "max_fetches": 2,
-  "published_after_days": 30,
-  "categories": [],
-  "domains": [],
-  "exclude_domains": [],
-  "public_context": "public_context",
-  "baselines": {
-    "constant": {"no-change": "Hold"},
-    "persistence_column": "previous_outcome",
-    "majority": true,
-    "uniform": true
-  },
-  "verified": "Every outcome checked against the linked federalreserve.gov statement: Jan 2024 - Jul 2025 on 2026-11-25, Sep 2025 - Oct 2026 on 2026-11-26."
+  "description": "Fed funds target-range forecasts. Default calendar is quarterly (about six weeks ahead). --set meetings is the 7-day, one-meeting control.",
+  "domain": "plugin",
+  "default_set": "quarterly",
+  "sets": {
+    "quarterly": {
+      "description": "Fed funds target range at each quarter-end, forecast about 6 weeks ahead from Feb/May/Aug/Nov 15, 2016-2026 (43 backtest + 1 live).",
+      "events": "quarterly/events.csv",
+      "choices": ["Cut 100+ bp", "Cut 75 bp", "Cut 50 bp", "Cut 25 bp", "No change", "Hike 25 bp", "Hike 50 bp", "Hike 75+ bp"],
+      "lead_days": 45,
+      "modes": ["gated"],
+      "prompts": {"gated": "quarterly/prompt_gated.md", "ungated": "quarterly/prompt_ungated.md"},
+      "shuffle": false,
+      "num_results": 10,
+      "max_fetches": 0,
+      "published_after_days": 45,
+      "categories": [],
+      "domains": [],
+      "exclude_domains": [],
+      "public_context": "quarterly/public_context",
+      "context_chars_per_doc": 4500,
+      "meetings_calendar": "quarterly/fomc_meetings.csv",
+      "baselines": {
+        "constant": {"no-change": "No change"},
+        "persistence_column": "previous_outcome",
+        "majority": true,
+        "uniform": true
+      },
+      "directions": {
+        "Cut 100+ bp": "down", "Cut 75 bp": "down", "Cut 50 bp": "down", "Cut 25 bp": "down",
+        "No change": "hold",
+        "Hike 25 bp": "up", "Hike 50 bp": "up", "Hike 75+ bp": "up"
+      },
+      "choice_bp": {
+        "Cut 100+ bp": -100, "Cut 75 bp": -75, "Cut 50 bp": -50, "Cut 25 bp": -25,
+        "No change": 0,
+        "Hike 25 bp": 25, "Hike 50 bp": 50, "Hike 75+ bp": 75
+      },
+      "verified": "Answer key derived by tools/build_fed_quarterly.py from quarterly/fomc_changes.csv: all 31 target-range changes Dec 2016 - Sep 2026, each checked against its federalreserve.gov statement on 2026-11-26 (Oct 28, 2026 was a hold)."
+    },
+    "meetings": {
+      "description": "FOMC rate decisions, Jan 2024 - Oct 2026 (23 meetings). Predict that meeting from N days before. A week ahead, the decision is usually already in the market.",
+      "events": "meetings/events.csv",
+      "choices": ["Hold", "Cut 25 bp", "Cut 50 bp", "Cut 75 bp", "Hike 25 bp"],
+      "lead_days": 7,
+      "modes": ["gated"],
+      "prompts": {"gated": "meetings/prompt_gated.md", "ungated": "meetings/prompt_ungated.md"},
+      "shuffle": true,
+      "num_results": 10,
+      "max_fetches": 2,
+      "published_after_days": 30,
+      "categories": [],
+      "domains": [],
+      "exclude_domains": [],
+      "public_context": "meetings/public_context",
+      "baselines": {
+        "constant": {"no-change": "Hold"},
+        "persistence_column": "previous_outcome",
+        "majority": true,
+        "uniform": true
+      },
+      "verified": "Every outcome checked against the linked federalreserve.gov statement: Jan 2024 - Jul 2025 on 2026-11-25, Sep 2025 - Oct 2026 on 2026-11-26."
+    }
+  }
 }
