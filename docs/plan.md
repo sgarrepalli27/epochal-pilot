@@ -3,9 +3,8 @@
 Track the product work. Check an item when it is done. Leave the decisions at the top in place.
 Last updated: 2026-12-02.
 
-The repo is already public: https://github.com/sgarrepalli27/epochal-pilot (Apache-2.0, 0 stars).
-`main` was last pushed on 2026-11-26 and still describes the old two-scenario layout.
-The generic backbone is committed on `refactor/generic-scenario-domain` (`a8586f9`). It is not on `main` yet.
+The repo is public: https://github.com/sgarrepalli27/epochal-pilot (Apache-2.0).
+The generic backbone is on `main` (`8f1e43d`, merged 2026-12-02 in pull request 2). CI on that merge is green.
 
 ## Decisions
 
@@ -21,7 +20,7 @@ These stay true across the items below.
 - Score the pending 2026 Q4 live forecast after 2026-12-31. Leave it unresolved until then.
 - `openai-decisions` and `gemini-decisions` are documented as mock-tested until they have been run live.
 
-## Done on the branch, not on main
+## On main
 
 - [x] One business scenario, `fed-rates`, with calendars `quarterly` (default) and `meetings` (`--set`).
 - [x] Fed checklist, SEP-gap line, and question wording live in `scenarios/fed-rates/plugin/`. The core loads `DOMAIN` by path.
@@ -32,9 +31,9 @@ These stay true across the items below.
 ## 1. Land the backbone
 
 - [x] Commit `refactor/generic-scenario-domain` (no keys, no `runs/`, no Epochal cache). `a8586f9`.
-- [ ] Open a pull request and get CI green.
-- [ ] Merge to `main`.
-- [ ] Confirm the GitHub README matches the branch: one scenario, `--set meetings`, dry-run command for `fq_2022q1`.
+- [x] Open a pull request and get CI green. Pull request 2, Actions run 46861339832.
+- [x] Merge to `main`. `8f1e43d`.
+- [x] Confirm the GitHub README matches the branch: one scenario, `--set meetings`, dry-run command for `fq_2022q1`.
 
 ## 2. Make the public repo match the story
 
