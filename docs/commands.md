@@ -19,7 +19,8 @@ All commands are also available as `epilot`. Flags below match `src/epochal_pilo
 Useful `run` flags: `--backend`, `--with-rules`, `--analyst`, `--context {public,epochal}`,
 `--no-context`, `--mask-dates`, `--mode {backtest,live}`, `--budget`, `--max-total`,
 `--lead-days`, `--modes`, `--limit`, `--seed`, `--no-shuffle`, `--num-results`,
-`--max-fetches`, `--plan-queries`, `--cutoff MODEL=YYYY-MM`, `--baseline-csv`, `--out`.
+`--max-fetches`, `--plan-queries`, `--cutoff MODEL=YYYY-MM`, `--baseline-csv`, `--out`,
+`--set` (also on `plan` and `validate`; `fed-rates` defaults to `quarterly`).
 
 ## Budget
 
@@ -36,9 +37,9 @@ refunded locally. Responses are cached, so reruns with more models or seeds do n
 | `plan <scenario> --requests N` | 0 (prints a `run` command that fits N) |
 
 `--plan-queries K` costs K extra requests per event; `--max-fetches` can add a fetch after a thin
-search. System One backends default to `--context public`, so a forgotten flag cannot spend
-Epochal requests. System Two backends default to `--context epochal` — pass `--context public`
-if you do not want to spend.
+search. System One backends default to `--context public` when the scenario ships a public pack,
+so a forgotten flag cannot spend Epochal requests. A scenario with no pack uses Epochal context.
+System Two backends default to `--context epochal` — pass `--context public` if you do not want to spend.
 
 See the README section
 [Where the data comes from: `--context public` vs `--context epochal`](../README.md#where-the-data-comes-from---context-public-vs---context-epochal).

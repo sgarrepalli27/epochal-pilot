@@ -27,13 +27,13 @@ noise. The `future-leak` scenario adds an `ungated` mode (no context at all) for
 already know?" check.
 
 ```bash
-epochal-pilot run fed-quarterly --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b --out runs/fq-public
-epochal-pilot run fed-quarterly --only fq_2022q1 --no-context --backend ollama --model qwen2.5:3b --out runs/fq-blind
+epochal-pilot run fed-rates --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b --out runs/fq-public
+epochal-pilot run fed-rates --only fq_2022q1 --no-context --backend ollama --model qwen2.5:3b --out runs/fq-blind
 epochal-pilot compare runs/fq-public runs/fq-blind
 
 # TypeSafe Jev / official jev-rules pipeline (0 Epochal requests; needs TYPESAFE_API_KEY)
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --out runs/fq-jev
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --no-context --out runs/fq-jev-blind
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --mask-dates --out runs/fq-jev-mask
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev-rules --out runs/fq-jev-rules
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --out runs/fq-jev
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --no-context --out runs/fq-jev-blind
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --mask-dates --out runs/fq-jev-mask
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev-rules --out runs/fq-jev-rules
 ```
