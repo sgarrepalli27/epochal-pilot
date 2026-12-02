@@ -1,4 +1,4 @@
-"""Build the fed-quarterly scenario: answer key, as-of calendar and public first-release context pack.
+"""Build the fed-rates quarterly calendar: answer key, as-of dates and public first-release context pack.
 
 Maintainer tool. It uses the public web (federalreserve.gov, bls.gov, bea.gov, home.treasury.gov and,
 optionally, the ALFRED vintage API) and never Epochal.
@@ -78,7 +78,7 @@ def _get(url: str) -> str:
 base.get = _get
 
 ROOT = Path(__file__).resolve().parents[1]
-SCEN = ROOT / "scenarios" / "fed-quarterly"
+SCEN = ROOT / "scenarios" / "fed-rates" / "quarterly"
 OUT = SCEN / "public_context"
 FED = "https://www.federalreserve.gov"
 FIRST_YEAR, LAST_YEAR = 2016, 2026
@@ -650,8 +650,11 @@ def cmd_context(args) -> int:
 
     index.sort(key=lambda d: (d["published"], d["id"]))
     meta = {
-        "description": "US-government public-domain documents for fed-quarterly. For each as-of date T the agent "
-        "gets the latest document of each kind whose 'published' date is strictly before T; nothing else.",
+        "description": (
+            "US-government public-domain documents for the fed-rates quarterly calendar. "
+            "For each as-of date T the agent gets the latest document of each kind whose "
+            "'published' date is strictly before T; nothing else."
+        ),
         "license": "Public domain (works of the Federal Reserve Board, BLS, BEA and the U.S. Treasury).",
         "license_sources": [
             "https://www.federalreserve.gov/disclaimer.htm",

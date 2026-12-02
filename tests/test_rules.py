@@ -3,24 +3,23 @@
 from pathlib import Path
 
 from epochal_pilot.public_context import load_public_context
-from epochal_pilot.rules import (
-    analyse_event,
-    distribution_from_bp,
-    parse_cpi,
-    parse_jobs,
-    parse_pce,
-    parse_two_year,
-    rules_forecast,
-)
 from epochal_pilot.scenario import load_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
-SCEN = ROOT / "scenarios" / "fed-quarterly"
+SCEN = ROOT / "scenarios" / "fed-rates" / "quarterly"
+_rules = load_scenario(ROOT / "scenarios", "fed-rates").domain.rules
+analyse_event = _rules.analyse_event
+distribution_from_bp = _rules.distribution_from_bp
+parse_cpi = _rules.parse_cpi
+parse_jobs = _rules.parse_jobs
+parse_pce = _rules.parse_pce
+parse_two_year = _rules.parse_two_year
+rules_forecast = _rules.rules_forecast
 
 
 def _pack_event():
     pack = load_public_context(SCEN, "public_context")
-    sc = load_scenario(ROOT / "scenarios", "fed-quarterly")
+    sc = load_scenario(ROOT / "scenarios", "fed-rates")
     return pack, {e.id: e for e in sc.events}, SCEN / "fomc_meetings.csv"
 
 
