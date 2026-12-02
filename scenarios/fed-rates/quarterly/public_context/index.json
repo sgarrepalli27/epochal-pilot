@@ -1,5 +1,5 @@
 {
- "description": "US-government public-domain documents for fed-quarterly. For each as-of date T the agent gets the latest document of each kind whose 'published' date is strictly before T; nothing else.",
+ "description": "US-government public-domain documents for the fed-rates quarterly calendar. For each as-of date T the agent gets the latest document of each kind whose 'published' date is strictly before T; nothing else.",
  "license": "Public domain (works of the Federal Reserve Board, BLS, BEA and the U.S. Treasury).",
  "license_sources": [
   "https://www.federalreserve.gov/disclaimer.htm",

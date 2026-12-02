@@ -56,7 +56,7 @@ know?" check.
 Two complementary tests, both 0 Epochal requests when you use the public pack or go blind:
 
 1. **With context vs `--no-context` (blind).** Run the same events twice. With `--context public` the
-   model sees documents released before T (and, for `fed-quarterly`, a derived SEP-gap line). With
+   model sees documents released before T (and, for the `fed-rates` quarterly calendar, a derived SEP-gap line). With
    `--no-context` it gets only the as-of date and the current policy range — no documents, no derived
    facts, and no rule analysis. A confidently correct blind answer is a strong sign of memorisation.
 2. **`--mask-dates`.** Same documents, but calendar years are rewritten relative to T (`Year 0`,
@@ -66,18 +66,18 @@ Two complementary tests, both 0 Epochal requests when you use the public pack or
    cutoff is memory. Compare an old-cutoff model with a recent one on the same events.
 
 ```bash
-epochal-pilot run fed-quarterly --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b --out runs/fq-public
-epochal-pilot run fed-quarterly --only fq_2022q1 --no-context --backend ollama --model qwen2.5:3b --out runs/fq-blind
+epochal-pilot run fed-rates --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b --out runs/fq-public
+epochal-pilot run fed-rates --only fq_2022q1 --no-context --backend ollama --model qwen2.5:3b --out runs/fq-blind
 epochal-pilot compare runs/fq-public runs/fq-blind
 
 # TypeSafe Jev / official jev-rules pipeline (0 Epochal requests; needs TYPESAFE_API_KEY)
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --out runs/fq-jev
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --no-context --out runs/fq-jev-blind
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --mask-dates --out runs/fq-jev-mask
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev-rules --out runs/fq-jev-rules
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend openai-decisions --out runs/fq-openai-decisions
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend gemini-decisions --out runs/fq-gemini-decisions
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend rules --out runs/fq-rules
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --out runs/fq-jev
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --no-context --out runs/fq-jev-blind
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --mask-dates --out runs/fq-jev-mask
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev-rules --out runs/fq-jev-rules
+epochal-pilot run fed-rates --only fq_2022q1 --backend openai-decisions --out runs/fq-openai-decisions
+epochal-pilot run fed-rates --only fq_2022q1 --backend gemini-decisions --out runs/fq-gemini-decisions
+epochal-pilot run fed-rates --only fq_2022q1 --backend rules --out runs/fq-rules
 ```
 
 Live forecasts (`--mode live`) cannot have been memorised, because the outcome does not exist yet.
@@ -95,43 +95,46 @@ cp .env.example .env        # Windows: copy .env.example .env
 
 | Option | Install | Put in `.env` | First command (0 Epochal requests) |
 |---|---|---|---|
-| Nothing yet | — | — | `epochal-pilot run fed-rates --dry-run --context public` |
-| Ollama | [ollama.com/download](https://ollama.com/download), then `ollama pull qwen2.5:3b` | — (optional `OLLAMA_NUM_CTX=8192` on small PCs) | `epochal-pilot run fed-rates --context public --backend ollama --model qwen2.5:3b` |
-| Claude Code | [code.claude.com](https://code.claude.com); run `claude` once to log in | — (optional `CLAUDE_CLI_TIMEOUT=300`) | `epochal-pilot run fed-rates --context public --backend claude-cli --cutoff default=2026-06` |
-| Anthropic API | — | `ANTHROPIC_API_KEY=` | `epochal-pilot run fed-rates --context public --backend anthropic` |
-| OpenRouter | — | `OPENROUTER_API_KEY=` | `epochal-pilot run fed-rates --context public --model openai/gpt-4.1-mini` |
-| TypeSafe Jev | — | `TYPESAFE_API_KEY=` | `epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev-rules` |
-| OpenAI Decisions | — | `OPENAI_API_KEY=` | `epochal-pilot run fed-quarterly --only fq_2022q1 --backend openai-decisions` |
-| Gemini Decisions | — | `GEMINI_API_KEY=` | `epochal-pilot run fed-quarterly --only fq_2022q1 --backend gemini-decisions` |
-| Rules checklist | — | — | `epochal-pilot run fed-quarterly --only fq_2022q1 --backend rules` |
-| Epochal (frozen web) | — | `EPOCHAL_API_KEY=` (US only) | `epochal-pilot plan fed-rates --requests 25`, then `run ... --estimate` |
+| Nothing yet | — | — | `epochal-pilot run fed-rates --dry-run --context public --only fq_2022q1` |
+| Ollama | [ollama.com/download](https://ollama.com/download), then `ollama pull qwen2.5:3b` | — (optional `OLLAMA_NUM_CTX=8192` on small PCs) | `epochal-pilot run fed-rates --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b` |
+| Claude Code | [code.claude.com](https://code.claude.com); run `claude` once to log in | — (optional `CLAUDE_CLI_TIMEOUT=300`) | `epochal-pilot run fed-rates --only fq_2022q1 --context public --backend claude-cli --cutoff default=2026-06` |
+| Anthropic API | — | `ANTHROPIC_API_KEY=` | `epochal-pilot run fed-rates --only fq_2022q1 --context public --backend anthropic` |
+| OpenRouter | — | `OPENROUTER_API_KEY=` | `epochal-pilot run fed-rates --only fq_2022q1 --context public --model openai/gpt-4.1-mini` |
+| TypeSafe Jev | — | `TYPESAFE_API_KEY=` | `epochal-pilot run fed-rates --only fq_2022q1 --backend jev-rules` |
+| OpenAI Decisions | — | `OPENAI_API_KEY=` | `epochal-pilot run fed-rates --only fq_2022q1 --backend openai-decisions` |
+| Gemini Decisions | — | `GEMINI_API_KEY=` | `epochal-pilot run fed-rates --only fq_2022q1 --backend gemini-decisions` |
+| Rules checklist | — | — | `epochal-pilot run fed-rates --only fq_2022q1 --backend rules` |
+| Epochal (frozen web) | — | `EPOCHAL_API_KEY=` (US only) | `epochal-pilot plan fed-rates --requests 10 --only turning-point`, then `run ... --estimate` |
 
 `epochal-pilot check` shows which keys are set (never their values) and whether `claude` is on your PATH.
 
 ## The 0-request path, in order
 
-1. `epochal-pilot validate fed-rates`: checks the scenario and that every public document predates its as-of date.
-2. `epochal-pilot run fed-rates --dry-run --context public`: the whole pipeline with a mock model.
-3. `epochal-pilot run fed-rates --context public --backend ollama --model qwen2.5:3b` (or `claude-cli`):
-   real forecasts from official documents.
+1. `epochal-pilot validate fed-rates`: checks both calendars and that every public document predates its as-of date.
+2. `epochal-pilot run fed-rates --dry-run --context public --only fq_2022q1`: one quarter, mock model.
+3. `epochal-pilot run fed-rates --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b`
+   (or `claude-cli`): a real forecast from official documents.
 4. `epochal-pilot report runs/<folder>`: open `report.html`.
-5. `epochal-pilot plan fed-rates --requests 25`: decide where your Epochal requests go.
+5. `epochal-pilot plan fed-rates --requests 10 --only turning-point`: decide where Epochal requests go.
+
+The 7-day meeting control is `epochal-pilot run fed-rates --set meetings --context public --limit 3`.
 
 Only then add `EPOCHAL_API_KEY` and run with the frozen web. Compare the two runs with
 `epochal-pilot compare` to see what the web adds over official documents alone.
 
-## fed-quarterly on a tight budget
+## Quarterly calendar on a tight budget
 
-`fed-quarterly` forecasts the Fed's target range at each quarter-end, 2016-2026, from what was public
-6 weeks earlier. Its public pack covers every as-of date, so the whole 10-year backtest is free.
+The default `fed-rates` calendar forecasts the Fed's target range at each quarter-end, 2016-2026,
+from what was public about 6 weeks earlier. Its public pack covers every as-of date, so the whole
+backtest is free. `--set meetings` is the separate 7-day control.
 
 | Step | Command | Epochal requests |
 |---|---|---|
-| Full backtest, 43 quarters, official first-release data | `epochal-pilot run fed-quarterly --context public --backend ollama --model qwen2.5:3b` | 0 |
-| Same with Claude Code (a leak probe: Claude was trained after these dates) | `epochal-pilot run fed-quarterly --context public --backend claude-cli --cutoff default=2026-06` | 0 |
-| Plan the turning points | `epochal-pilot plan fed-quarterly --requests 10 --only turning-point` | 0 |
-| The 10 turning points with the as-of web | `epochal-pilot run fed-quarterly --only turning-point --budget 10` | 10 (cached after) |
-| Live forecast for 31 Dec 2026 | `epochal-pilot run fed-quarterly --mode live --context public` | 0 (1 with `--context epochal`) |
+| Full backtest, 43 quarters, official first-release data | `epochal-pilot run fed-rates --context public --backend ollama --model qwen2.5:3b` | 0 |
+| Same with Claude Code (a leak probe: Claude was trained after these dates) | `epochal-pilot run fed-rates --context public --backend claude-cli --cutoff default=2026-06` | 0 |
+| Plan the turning points | `epochal-pilot plan fed-rates --requests 10 --only turning-point` | 0 |
+| The 10 turning points with the as-of web | `epochal-pilot run fed-rates --only turning-point --budget 10` | 10 (cached after) |
+| Live forecast for 31 Dec 2026 | `epochal-pilot run fed-rates --mode live --context public` | 0 (1 with `--context epochal`) |
 | Score the live forecast in January | `epochal-pilot score --latest` | 0 |
 
 Why both a local model and Claude: a local model with a 2023 cutoff is a fair forecaster for 2024-2026

@@ -1,5 +1,6 @@
-# fed-quarterly
+# fed-rates — quarterly calendar
 
+This is the default calendar of the [`fed-rates`](../README.md) scenario. `--set` is optional here.
 Stand on a past date T, read only what was public before T, and forecast where the Fed's target range
 for the federal funds rate will be at the end of the quarter. Then roll T forward and do it again.
 
@@ -48,21 +49,21 @@ Epochal freezes the web, not the model. A model trained after 2020 has read what
   analysis + rules text. `--backend jev` is the same Choice without the rule analysis; `--backend rules`
   is the checklist alone (no model). Other official System One Decisions APIs (`openai-decisions`,
   `gemini-decisions`) can use the same code analysis via `--with-rules`. See
-  [Model choices](../../README.md#model-choices) and
-  [How it works](../../README.md#how-it-works) in the project README.
+  [Model choices](../../../README.md#model-choices) and
+  [How it works](../../../README.md#how-it-works) in the project README.
 
 ```powershell
-epochal-pilot run fed-quarterly --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b --out runs\fq-public
-epochal-pilot run fed-quarterly --only fq_2022q1 --no-context --backend ollama --model qwen2.5:3b --out runs\fq-blind
+epochal-pilot run fed-rates --only fq_2022q1 --context public --backend ollama --model qwen2.5:3b --out runs\fq-public
+epochal-pilot run fed-rates --only fq_2022q1 --no-context --backend ollama --model qwen2.5:3b --out runs\fq-blind
 
 # TypeSafe Jev / official pipeline (0 Epochal requests; needs TYPESAFE_API_KEY for jev / jev-rules)
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --out runs\fq-jev
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --no-context --out runs\fq-jev-blind
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev --mask-dates --out runs\fq-jev-mask
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend jev-rules --out runs\fq-jev-rules
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend openai-decisions --out runs\fq-openai-decisions
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend gemini-decisions --out runs\fq-gemini-decisions
-epochal-pilot run fed-quarterly --only fq_2022q1 --backend rules --out runs\fq-rules
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --out runs\fq-jev
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --no-context --out runs\fq-jev-blind
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev --mask-dates --out runs\fq-jev-mask
+epochal-pilot run fed-rates --only fq_2022q1 --backend jev-rules --out runs\fq-jev-rules
+epochal-pilot run fed-rates --only fq_2022q1 --backend openai-decisions --out runs\fq-openai-decisions
+epochal-pilot run fed-rates --only fq_2022q1 --backend gemini-decisions --out runs\fq-gemini-decisions
+epochal-pilot run fed-rates --only fq_2022q1 --backend rules --out runs\fq-rules
 ```
 
 ## Data points and triggers the model is given
@@ -127,7 +128,7 @@ stress shows up in statements and minutes (e.g. March 2020, March 2023) and in t
 monthly BEA pages are missing from bea.gov (Jun 2017, Dec 2018-Feb 2019, Aug 2022, Oct-Nov 2025), so
 those T's use the previous release, as a reader at the time would have during the shutdowns.
 
-`epochal-pilot validate fed-quarterly` re-checks that every selected document predates its T.
+`epochal-pilot validate fed-rates` re-checks that every selected document predates its T.
 
 **License.** Works of the Federal Reserve Board, BLS, BEA and the U.S. Treasury are in the public
 domain ([Board](https://www.federalreserve.gov/disclaimer.htm),
@@ -142,14 +143,14 @@ Ten as-of dates are tagged `turning-point` (where the path turned or moved by mo
 2025-08-15, 2026-08-15. With `max_fetches: 0` each costs exactly one search.
 
 ```bash
-epochal-pilot plan fed-quarterly --requests 10 --only turning-point      # 0 requests: shows the plan
-epochal-pilot run  fed-quarterly --only turning-point --estimate         # 0 requests: exact cost (10)
-epochal-pilot run  fed-quarterly --only turning-point --budget 10        # 10 requests, then cached
-epochal-pilot run  fed-quarterly --context public --only turning-point   # same 10 points, 0 requests
+epochal-pilot plan fed-rates --requests 10 --only turning-point      # 0 requests: shows the plan
+epochal-pilot run  fed-rates --only turning-point --estimate         # 0 requests: exact cost (10)
+epochal-pilot run  fed-rates --only turning-point --budget 10        # 10 requests, then cached
+epochal-pilot run  fed-rates --context public --only turning-point   # same 10 points, 0 requests
 epochal-pilot compare runs/<epochal run> runs/<public run>               # what the as-of web adds
 ```
 
-The live point costs one more request: `run fed-quarterly --mode live --budget 1`.
+The live point costs one more request: `run fed-rates --mode live --budget 1`.
 
 ## Files
 

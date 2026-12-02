@@ -9,7 +9,7 @@ from pathlib import Path
 
 from epochal_pilot.public_context import load_public_context
 from epochal_pilot.runner import search_options
-from epochal_pilot.scenario import load_scenario
+from epochal_pilot.scenario import load_scenario, scenario_sets
 from epochal_pilot.scoring import is_post_cutoff, models_table
 
 # Wording that reads as if the outcome already happened (it can cue memorised answers).
@@ -32,15 +32,44 @@ def wording_issues(question: str, outcome: str, choices: list[str]) -> list[str]
     return issues
 
 
-def validate_scenario(scenarios_dir: Path, name: str, today: date | None = None) -> tuple[list[str], list[str], dict]:
-    """(errors, warnings, info)."""
+def validate_scenario(
+    scenarios_dir: Path, name: str, today: date | None = None, event_set: str | None = None
+) -> tuple[list[str], list[str], dict]:
+    """(errors, warnings, info). With no ``event_set``, every calendar in the scenario is checked.
+
+    ``info`` describes the default calendar. Errors from other calendars are prefixed with the set name.
+    """
     today = today or date.today()
+    try:
+        raw = json.loads((Path(scenarios_dir) / name / "scenario.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError) as e:
+        return [f"cannot load: {e}"], [], {}
+    names = [event_set] if event_set else scenario_sets(raw)
+    if len(names) <= 1:
+        return _validate_one(scenarios_dir, name, today, event_set=names[0] if names else None)
+    errors: list[str] = []
+    warnings: list[str] = []
+    info: dict = {}
+    for i, set_name in enumerate(names):
+        e, w, inf = _validate_one(scenarios_dir, name, today, event_set=set_name)
+        if i == 0:
+            info = inf
+        else:
+            info.setdefault("sets", {})[set_name] = {"events": inf.get("events", 0), "errors": len(e)}
+        errors += [f"{set_name}: {item}" for item in e]
+        warnings += [f"{set_name}: {item}" for item in w]
+    return errors, warnings, info
+
+
+def _validate_one(
+    scenarios_dir: Path, name: str, today: date, event_set: str | None = None
+) -> tuple[list[str], list[str], dict]:
     errors: list[str] = []
     warnings: list[str] = []
     info: dict = {}
     try:
-        sc = load_scenario(Path(scenarios_dir), name)
-    except (FileNotFoundError, ValueError, KeyError) as e:
+        sc = load_scenario(Path(scenarios_dir), name, event_set=event_set)
+    except (FileNotFoundError, ValueError, KeyError, ImportError) as e:
         return [f"cannot load: {e}"], [], {}
     info["events"] = len(sc.events)
     info["live"] = sum(not e.resolved for e in sc.events)
@@ -95,7 +124,9 @@ def validate_scenario(scenarios_dir: Path, name: str, today: date | None = None)
 
 
 def cmd_validate(args) -> int:
-    errors, warnings, info = validate_scenario(Path(args.scenarios_dir), args.scenario)
+    errors, warnings, info = validate_scenario(
+        Path(args.scenarios_dir), args.scenario, event_set=getattr(args, "event_set", None)
+    )
     live = info.get("live", 0)
     print(
         f"Scenario {args.scenario}: {info.get('events', 0)} events"
@@ -171,6 +202,8 @@ Describe the question set, why it is a good test, and how outcomes were verified
 * Ask every question in the **future tense** as of the as-of date ("will ...?").
 * Give every event a `source_url` that settles the outcome.
 * Run `epochal-pilot validate {name}` before opening a pull request.
+* This folder has no domain plugin. A dry run uses a mock model. Add `plugin/` and
+  `"domain": "plugin"` only when the scenario has its own checklist.
 """
 
 

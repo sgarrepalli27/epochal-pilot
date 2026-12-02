@@ -7,10 +7,34 @@
 
 **Backtest and forecast agents as of any date, with leak-aware context so the future cannot sneak into the prompt.**
 
-`epochal-pilot` is an evaluation harness, not an API wrapper. Pick a System One predictor, supply your
-own key, and run the same pipeline on history (backtest) or on events that have not resolved yet
-(live forecast). The flagship scenario, [`fed-quarterly`](scenarios/fed-quarterly), forecasts the
-FOMC target range at quarter-end from each as-of date T.
+This is an evaluation harness. It is not a forecast to trade.
+
+Pick a System One predictor, supply your own key, and run the same pipeline on history (backtest)
+or on events that have not resolved yet (live forecast). The shipped business scenario,
+[`fed-rates`](scenarios/fed-rates), forecasts the
+FOMC target range. Its default calendar is quarterly (about six weeks ahead). `--set meetings` is
+the 7-day control. The harness is generic: another scenario is a folder, plus an optional domain plugin.
+
+## Turning points
+
+Ten dates tagged `turning-point`, run on 2026-12-02 with `--backend jev-rules` (`jev-latest`) and
+`--context public` (0 Epochal requests).
+
+| | n | Bucket accuracy | Direction | Mean absolute error | Brier |
+|---|---:|---:|---:|---:|---:|
+| jev-rules, public pack | 10 | 0.50 | 0.70 | 22.5 bp | 0.726 |
+
+Brier skill versus a uniform distribution was 0.17, with a 95% interval from −0.35 to 0.69 (p = 0.55).
+At n = 10 that skill is not distinguishable from noise. Five dates were right and five were wrong.
+The calibration chart puts 7 of the 10 forecasts in the 0.8–1.0 confidence bin.
+
+A 2026-11-26 run on the same dates with Epochal context scored bucket accuracy 0.50, direction
+accuracy 0.70, mean absolute error 20.0 bp, and Brier 0.713 (skill versus uniform p = 0.52).
+The portal tied the public pack. Metrics only: the run folders are not in git.
+
+![Calibration of jev-rules on the 10 turning points](docs/figures/turning-point-calibration.svg)
+
+![Probability of the actual outcome over as-of date](docs/figures/turning-point-timeline.svg)
 
 ## Get started
 
@@ -37,7 +61,7 @@ pip install -e .
 Copy-Item .env.example .env
 # Edit .env and add one System One key (optional: EPOCHAL_API_KEY, System Two keys).
 epochal-pilot check
-epochal-pilot run fed-quarterly --context public --only fq_2022q1
+epochal-pilot run fed-rates --context public --only fq_2022q1
 epochal-pilot report --latest
 ```
 
@@ -46,7 +70,7 @@ epochal-pilot report --latest
 Same steps, but create the venv and copy `.env` with
 `python3 -m venv .venv && source .venv/bin/activate && cp .env.example .env`.
 
-No keys at all? `epochal-pilot run fed-quarterly --dry-run --context public --only fq_2022q1` walks
+No keys at all? `epochal-pilot run fed-rates --dry-run --context public --only fq_2022q1` walks
 the pipeline with a mock predictor. More setup: [docs/what-you-need.md](docs/what-you-need.md).
 
 ## How it works
@@ -55,18 +79,22 @@ The official pipeline keeps analysis in code and uses a System One predictor onl
 
 1. Pick an as-of date T.
 2. Gather state published strictly before T (public pack or a time-portal API).
-3. Analyse that state against business rules **in code** (inflation gap, labour, SEP gap, tone, shocks).
-4. Ask a System One predictor for a distribution (`jev-rules` always includes the rule analysis; others use `--with-rules`).
+3. Optionally, a domain plugin analyses that state **in code**. The Fed plugin reads the inflation
+   gap, the unemployment trend, the SEP gap, statement tone, and shocks. A scenario with no plugin
+   skips this step.
+4. Ask a System One predictor for a distribution over the options (`jev-rules` always includes the
+   checklist when the scenario has one; other System One backends do so with `--with-rules`).
 5. Repeat for every as-of date.
 6. Compare to ground truth and write the report (table, analysis, p(true) timeline, calibration).
 
-`--backend jev` skips step 3 and omits rule analysis from the state. `--backend rules` stops after
-step 3 and maps the same signals to a distribution with no model.
+`--backend jev` skips step 3. `--backend rules` stops after step 3 and maps the plugin's signals to
+a distribution with no model. Both require a domain plugin. `future-leak` has none, so it runs with
+a predictor and no checklist.
 
 ```mermaid
 flowchart TD
     S1["1. As-of date T"] --> S2["2. Gather state published strictly before T"]
-    S2 --> S3["3. Rules analysis in code"]
+    S2 --> S3["3. Optional domain analysis in code"]
     S3 --> S4["4. System One prediction"]
     S4 --> S5["5. Repeat for every as-of date"]
     S5 --> S6["6. Score and report"]
@@ -76,20 +104,20 @@ flowchart TD
 
 | Mode | Command | When it scores | What it tests |
 |---|---|---|---|
-| **Backtest** (default) | `epochal-pilot run fed-quarterly --context public` | Immediately, against the answer key | 43 as-of dates (2016–2026) and, optionally, 10 `turning-point` dates |
-| **Forecast (live)** | `epochal-pilot run fed-quarterly --mode live --context public` | After the quarter ends, in January, via `epochal-pilot score --latest` | The unresolved event (2026 Q4: as-of 15 Nov 2026, target 31 Dec 2026) |
+| **Backtest** (default) | `epochal-pilot run fed-rates --context public` | Immediately, against the answer key | 43 quarterly as-of dates (2016–2026) and, optionally, 10 `turning-point` dates |
+| **Forecast (live)** | `epochal-pilot run fed-rates --mode live --context public` | After the quarter ends, in January, via `epochal-pilot score --latest` | The unresolved event (2026 Q4: as-of 15 Nov 2026, target 31 Dec 2026) |
 
-Both modes share the six steps. To score a `fed-quarterly` live forecast, add any FOMC change to
-`scenarios/fed-quarterly/fomc_changes.csv`, run `python tools/build_fed_quarterly.py events`, then `epochal-pilot score --latest`.
+Both modes share the six steps. To score a live forecast on the quarterly calendar, add any FOMC change to
+`scenarios/fed-rates/quarterly/fomc_changes.csv`, run `python tools/build_fed_quarterly.py events`, then `epochal-pilot score --latest`.
 
 ## Model choices
 
 **System One** is the recommended predictor: a typed choice over the option set, with a probability
-for every bucket. Pick one provider and supply your own key. **System Two** models are for analysis —
+for every bucket. Pick one provider and supply your own key. **System Two** models are for analysis.
 `--analyst {openrouter,anthropic,ollama,claude-cli}` attaches a rationale *after* the forecast and
 does not change probabilities (they remain valid `--backend` values, but not the recommended
 default predictor). **Rules** (`--backend rules`) is a no-model baseline: the same in-code checklist,
-mapped to a distribution, honest about 2016–2026 hindsight.
+mapped to a distribution. The Fed checklist was written with 2016–2026 hindsight and is scored next to the model.
 
 TypeSafe Jev (`--backend jev` and `jev-rules`) has been tested live against the TypeSafe API.
 `--backend openai-decisions` and `--backend gemini-decisions` have only been tested against
@@ -121,19 +149,19 @@ Both sources freeze what the predictor may read at as-of date T. They do not fre
 | What it is | A shipped first-release pack of US-government documents, frozen in the repo (Fed, BLS, BEA, Treasury). Only the latest document of each kind published **strictly before T** is used. | Live date-gated web search and fetch through the [Epochal Time Portal](https://epochal.com): `POST https://api.epochal.com/v1/time-portal/{search,fetch}` with `x-api-key` and `Accept-Datetime: T`. Results published at or after T are dropped. |
 | Key | None | `EPOCHAL_API_KEY` (get it at [epochal.com](https://epochal.com); Epochal currently serves US traffic only) |
 | Cost | 0 Epochal requests | 1 search per as-of date, then cached (reruns with other backends spend nothing extra). Free tier: 100 requests per account. This run: `--budget` (default 10 new requests). This cache: `--max-total` (default 90, a margin under the free cap). `--plan-queries` and `--max-fetches` can add requests. Run `--estimate` before you spend. |
-| Coverage | Fixed pack: **307** first-release docs for `fed-quarterly` (a smaller pack ships with `fed-rates`) | The open web as archived before T |
+| Coverage | Fixed pack: **307** first-release docs on the default quarterly calendar of `fed-rates`, and **114** on `--set meetings` | The open web as archived before T |
 | Leak protection | Documents enter the state only if released strictly before T. The pack is frozen in the repo, so it cannot pick up later revisions. | Every request is gated on T (`Accept-Datetime: T`); later results are dropped. |
-| Default | **Yes, for System One backends** (`jev-rules`, `jev`, `openai-decisions`, `gemini-decisions`, `rules`, and the `openai` / `gemini` fallbacks). | Default only for System Two `--backend` values (`openrouter`, `anthropic`, `ollama`, `claude-cli`). Pass `--context public` if you do not want to spend requests. |
-| When to use | Everyday default: no key, no spend, and the pack covers every `fed-quarterly` as-of date. | When you want the open web as it was before T (news and shocks beyond the fixed pack). Estimate first. Optional extra for a live forecast. |
+| Default | **Yes, for System One backends** when the scenario ships a public pack (`jev-rules`, `jev`, `openai-decisions`, `gemini-decisions`, `rules`, and the `openai` / `gemini` fallbacks). A scenario with no pack uses Epochal context. | Default only for System Two `--backend` values (`openrouter`, `anthropic`, `ollama`, `claude-cli`). Pass `--context public` if you do not want to spend requests. |
+| When to use | Everyday default: no key, no spend, and the quarterly pack covers every as-of date. | When you want the open web as it was before T (news and shocks beyond the fixed pack). Estimate first. Optional extra for a live forecast. |
 
 ```bash
 # Public pack (0 requests). Already the default for System One backends.
-epochal-pilot run fed-quarterly --context public --only turning-point
+epochal-pilot run fed-rates --context public --only turning-point
 epochal-pilot report --latest
 
 # Epochal Time Portal: estimate, then run (1 search per as-of date; 10 turning points).
-epochal-pilot run fed-quarterly --context epochal --only turning-point --estimate
-epochal-pilot run fed-quarterly --context epochal --only turning-point
+epochal-pilot run fed-rates --context epochal --only turning-point --estimate
+epochal-pilot run fed-rates --context epochal --only turning-point
 epochal-pilot report --latest
 ```
 
@@ -183,12 +211,13 @@ Worked commands and how to read a gap: [docs/leak-checks.md](docs/leak-checks.md
 
 | Scenario | Events | Question | Context |
 |---|---|---|---|
-| [`fed-quarterly`](scenarios/fed-quarterly) | 43 quarter-ends (2016 Q1–2026 Q3) + 1 live (2026 Q4) | Net change in the FOMC target range by quarter-end (8 buckets) | Public first-release (0 requests) or Epochal (1 per T) |
-| [`fed-rates`](scenarios/fed-rates) | 23 FOMC meetings, Jan 2024–Oct 2026 | Hold / cut / hike at that meeting | Public pack or Epochal |
-| [`future-leak`](scenarios/future-leak) | 20 resolved 2024–25 events | Does the model already know the outcome? | Epochal, gated + ungated |
+| [`fed-rates`](scenarios/fed-rates) | Default `--set quarterly`: 43 quarter-ends (2016 Q1–2026 Q3) + 1 live (2026 Q4). `--set meetings`: 23 FOMC meetings, Jan 2024–Oct 2026 | Quarterly: net change by quarter-end (8 buckets). Meetings: hold / cut / hike at that meeting | Public first-release (0 requests) or Epochal |
+| [`future-leak`](scenarios/future-leak) | 20 resolved 2024–25 events | Does the model already know the outcome? | Epochal, gated + ungated. No domain plugin |
 
 Every outcome links to a public source. Optional `--baseline-csv` baselines use columns
-`name,event,<one column per option>`. Scaffold with `epochal-pilot new`, then `validate` and `--dry-run`
+`name,event,<one column per option>`. A checklist is optional: put it in `plugin/` and set
+`"domain": "plugin"`. `future-leak` has none. `fed-rates` has one, with two calendars selected by
+`--set`. Scaffold with `epochal-pilot new`, then `validate` and `--dry-run`
 ([docs/adding-a-scenario.md](docs/adding-a-scenario.md)). Full CLI: [docs/commands.md](docs/commands.md).
 
 ## Contributing

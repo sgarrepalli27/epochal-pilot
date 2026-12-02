@@ -1,7 +1,6 @@
 """TypeSafe Jev backend: request shape, mocked HTTP only, no secrets in output."""
 
 import json
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -21,9 +20,10 @@ from epochal_pilot.jev import (
 )
 from epochal_pilot.net import HTTPError
 from epochal_pilot.report import html_report, markdown, probability_timeline_svg
-from epochal_pilot.rules import RULES_TEXT, RuleSignals
+from epochal_pilot.scenario import load_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
+RULES_TEXT = load_scenario(ROOT / "scenarios", "fed-rates").domain.rules_text
 SECRET = "ts-test-secret-do-not-leak"
 
 
@@ -141,33 +141,33 @@ def test_cost_and_repr_hide_key():
 
 def test_build_state_omits_docs_and_rules_when_asked():
     docs = [{"title": "Statement", "published_at": "2022-01-26", "url": "https://example", "text": "hike soon"}]
-    sig = RuleSignals(as_of=date(2022, 2, 15), target=date(2022, 3, 31))
-    sig.notes = ["demo"]
+    analysis = {"notes": ["demo"]}
+    extras = {"policy_range": "0-0.25%", "scheduled_meetings_before_target": "one meeting"}
     full = build_state(
         as_of="2022-02-15",
         target="2022-03-31",
-        range_at_asof="0-0.25%",
         question="q",
-        meetings="one meeting",
-        derived_facts="SEP gap +77.5 bp",
         documents=docs,
-        signals=sig,
         include_docs=True,
         include_rules=True,
+        derived_facts="SEP gap +77.5 bp",
+        extras=extras,
+        rule_analysis=analysis,
+        rules_text=RULES_TEXT,
     )
     assert "documents" in full and "derived_facts" in full
-    assert full["rule_analysis"] and full["business_rules"] == RULES_TEXT
+    assert full["rule_analysis"] == analysis and full["business_rules"] == RULES_TEXT
     blind = build_state(
         as_of="2022-02-15",
         target="2022-03-31",
-        range_at_asof="0-0.25%",
         question="q",
-        meetings="one meeting",
-        derived_facts="SEP gap +77.5 bp",
         documents=docs,
-        signals=sig,
         include_docs=False,
         include_rules=False,
+        derived_facts="SEP gap +77.5 bp",
+        extras=extras,
+        rule_analysis=analysis,
+        rules_text=RULES_TEXT,
     )
     assert "documents" not in blind and "derived_facts" not in blind
     assert "rule_analysis" not in blind and "business_rules" not in blind
@@ -179,7 +179,7 @@ def test_missing_typesafe_key(scenarios_dir, tmp_path, capsys):
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "jev",
         "--only",
@@ -198,7 +198,7 @@ def test_dry_run_jev_rules_includes_analysis_jev_does_not(scenarios_dir, tmp_pat
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "jev-rules",
         "--only",
@@ -227,7 +227,7 @@ def test_dry_run_jev_rules_includes_analysis_jev_does_not(scenarios_dir, tmp_pat
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "jev",
         "--only",
@@ -249,7 +249,7 @@ def test_blind_omits_docs_derived_and_rules(scenarios_dir, tmp_path, monkeypatch
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "jev-rules",
         "--only",
@@ -275,7 +275,7 @@ def test_mask_dates_rewrites_years_in_state(scenarios_dir, tmp_path, monkeypatch
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "jev",
         "--only",
@@ -301,7 +301,7 @@ def test_rules_public_dry_run_is_deterministic(scenarios_dir, tmp_path, capsys):
             scenarios_dir,
             tmp_path,
             "run",
-            "fed-quarterly",
+            "fed-rates",
             "--backend",
             "rules",
             "--only",
@@ -351,11 +351,11 @@ def test_report_embeds_timeline_and_calibration_svg():
     svg = probability_timeline_svg(rows)
     assert svg.startswith("<svg") and "16a34a" in svg and "dc2626" in svg
     scores = [{"model": "jev-latest", "mode": "gated", "context": "public", "n": 2, "accuracy": 0.5, "brier": 0.2}]
-    html = html_report({"scenario": "fed-quarterly"}, scores, {"groups": {}}, rows, title="demo")
+    html = html_report({"scenario": "fed-rates"}, scores, {"groups": {}}, rows, title="demo")
     assert "Predicted probability of the actual outcome over time" in html
     assert "<svg" in html and "Calibration" in html
     assert "<script" not in html
-    md = markdown({"scenario": "fed-quarterly"}, scores, {"groups": {}}, rows)
+    md = markdown({"scenario": "fed-rates"}, scores, {"groups": {}}, rows)
     assert "See `report.html` for the SVG" in md
 
 

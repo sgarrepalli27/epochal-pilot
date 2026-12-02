@@ -90,7 +90,7 @@ def choose(cands: list[dict], requests: int) -> tuple[list[dict], float]:
 
 def cmd_plan(args) -> int:
     config.load_dotenv(args.env_file)
-    sc = load_scenario(Path(args.scenarios_dir), args.scenario)
+    sc = load_scenario(Path(args.scenarios_dir), args.scenario, event_set=getattr(args, "event_set", None))
     models = args.model or [DEFAULT_MODELS["openrouter"]]
     leads = [int(x) for x in str(args.lead_days or sc.lead_days).split(",") if x.strip()]
     cache = Cache(Path(args.cache_dir) / "live")

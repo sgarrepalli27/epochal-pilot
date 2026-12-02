@@ -36,7 +36,10 @@ def cmd_list(args) -> int:
     d = Path(args.scenarios_dir)
     for name in discover(d):
         sc = load_scenario(d, name)
-        print(f"{name:16} {len(sc.events):3} events  modes={','.join(sc.modes):15} {sc.description}")
+        sets = f"  set={sc.event_set}" if sc.event_set else ""
+        if len(sc.available_sets) > 1:
+            sets += f"  sets={','.join(sc.available_sets)}"
+        print(f"{name:16} {len(sc.events):3} events{sets}  modes={','.join(sc.modes):15} {sc.description}")
     return 0
 
 
@@ -81,6 +84,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run a scenario")
     r.add_argument("scenario")
+    r.add_argument(
+        "--set",
+        dest="event_set",
+        default=None,
+        help="event calendar inside the scenario (fed-rates: quarterly is the default, meetings is the 7-day control)",
+    )
     r.add_argument("--model", action="append", help="model id; repeat for several (default per backend)")
     r.add_argument(
         "--backend",
@@ -137,7 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-context",
         action="store_true",
         help=(
-            "blind leak check: same question with as-of date and current range only; "
+            "blind leak check: same question with the as-of date and the scenario's own fields only; "
             "no documents, derived facts, or rule analysis (0 requests). Overrides --context"
         ),
     )
@@ -183,6 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pl = sub.add_parser("plan", help="choose events/lead times that make the most of N Epochal requests")
     pl.add_argument("scenario")
+    pl.add_argument("--set", dest="event_set", default=None, help="event calendar inside the scenario")
     pl.add_argument("--requests", type=int, required=True, help="Epochal requests you want to spend")
     pl.add_argument("--model", action="append", help="model(s) you will run (for cutoffs); repeatable")
     pl.add_argument("--lead-days", help="comma list, e.g. 7,28 (default from scenario)")
@@ -210,6 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     v = sub.add_parser("validate", help="check a scenario: schema, dates vs cutoffs, wording, context leaks")
     v.add_argument("scenario")
+    v.add_argument("--set", dest="event_set", default=None, help="validate one calendar (default: every calendar)")
     v.add_argument("--strict", action="store_true", help="treat warnings as errors")
     v.set_defaults(func=lambda a: __import__("epochal_pilot.validate", fromlist=["cmd_validate"]).cmd_validate(a))
 

@@ -1,4 +1,4 @@
-"""Deterministic business-rule analysis for fed-quarterly (step 3 of the jev-rules pipeline).
+"""Deterministic business-rule analysis for the fed-rates scenario (step 3 of the jev-rules pipeline).
 
 Numbers and wording are taken only from documents released strictly before the as-of date
 (the shipped first-release pack, plus the SEP-gap line). The mapping from those signals to a
@@ -16,9 +16,10 @@ from datetime import date
 from pathlib import Path
 
 from epochal_pilot.agent import Forecast, normalise_probs
-from epochal_pilot.derived import SepGap, build_sep_gap, parse_range_midpoint
 from epochal_pilot.public_context import PublicContext, PublicDoc
 from epochal_pilot.scenario import LETTERS, Event
+
+from .derived import SepGap, build_sep_gap, parse_range_midpoint
 
 # The text placed in Jev's state so the model judges against the same checklist the code used.
 RULES_TEXT = """\
@@ -84,6 +85,7 @@ BUCKET_BP = {
     "Cut 50 bp": -50,
     "Cut 25 bp": -25,
     "No change": 0,
+    "Hold": 0,
     "Hike 25 bp": 25,
     "Hike 50 bp": 50,
     "Hike 75+ bp": 75,

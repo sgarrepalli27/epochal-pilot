@@ -1,4 +1,4 @@
-"""Scenario plugins: ``scenarios/<name>/`` with scenario.json, events.csv and prompt templates."""
+"""Scenarios: ``scenarios/<name>/`` with scenario.json, events, prompts, and an optional domain plugin."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from string import Template
+
+from epochal_pilot.domain import load_domain
 
 LETTERS = "ABCDEFGH"
 REQUIRED_COLUMNS = {"id", "event_date", "question", "outcome", "source_url"}
@@ -79,6 +81,9 @@ class Scenario:
     prompt_files: dict[str, Path] = field(default_factory=dict)
     config: dict = field(default_factory=dict)
     context_chars_per_doc: int = 3000
+    event_set: str | None = None
+    available_sets: list[str] = field(default_factory=list)
+    domain: object | None = None
 
     def template(self, mode: str) -> Template:
         return self.templates[mode]
@@ -88,13 +93,41 @@ def discover(scenarios_dir: Path) -> list[str]:
     return sorted(p.name for p in Path(scenarios_dir).iterdir() if (p / "scenario.json").is_file())
 
 
-def load_scenario(scenarios_dir: Path, name: str) -> Scenario:
+def scenario_sets(cfg: dict) -> list[str]:
+    """Calendar names declared by a scenario. Empty when the scenario has a single event file."""
+    sets = cfg.get("sets") or {}
+    if not isinstance(sets, dict) or not sets:
+        return []
+    default = cfg.get("default_set")
+    names = list(sets)
+    if default in names:
+        names.remove(default)
+        return [default, *names]
+    return names
+
+
+def load_scenario(scenarios_dir: Path, name: str, event_set: str | None = None) -> Scenario:
     root = Path(scenarios_dir) / name
     cfg_path = root / "scenario.json"
     if not cfg_path.is_file():
         avail = ", ".join(discover(scenarios_dir)) if Path(scenarios_dir).is_dir() else "none"
         raise FileNotFoundError(f"unknown scenario '{name}' in {scenarios_dir} (available: {avail})")
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    sets = scenario_sets(raw)
+    chosen = event_set
+    if sets:
+        chosen = chosen or raw.get("default_set") or sets[0]
+        if chosen not in raw["sets"]:
+            raise FileNotFoundError(
+                f"scenario '{name}' has no set '{chosen}' (available: {', '.join(sets)}). Pass --set."
+            )
+        cfg = {k: v for k, v in raw.items() if k not in {"sets", "default_set"}}
+        cfg.update(raw["sets"][chosen])
+    else:
+        if event_set:
+            raise FileNotFoundError(f"scenario '{name}' has no event sets (it is a single calendar).")
+        cfg = raw
+        chosen = None
     default_choices = cfg.get("choices")
     events_file = root / cfg.get("events", "events.csv")
     events = load_events(events_file, default_choices)
@@ -108,6 +141,7 @@ def load_scenario(scenarios_dir: Path, name: str) -> Scenario:
         elif mode in modes:
             raise FileNotFoundError(f"{name}: prompt for mode '{mode}' not found ({tpl.name})")
     pad = cfg.get("published_after_days", 30)
+    domain = load_domain(root, cfg.get("domain"))
     return Scenario(
         name=name,
         path=root,
@@ -129,7 +163,29 @@ def load_scenario(scenarios_dir: Path, name: str) -> Scenario:
         prompt_files=prompt_files,
         config=cfg,
         context_chars_per_doc=int(cfg.get("context_chars_per_doc", 3000)),
+        event_set=chosen,
+        available_sets=sets,
+        domain=domain,
     )
+
+
+def load_scenario_covering(
+    scenarios_dir: Path, name: str, event_ids: list[str] | None = None, event_set: str | None = None
+) -> Scenario:
+    """Load a scenario, switching calendar when an older run's events live on a non-default set."""
+    sc = load_scenario(scenarios_dir, name, event_set=event_set)
+    if event_set or not event_ids or not sc.available_sets:
+        return sc
+    known = {e.id for e in sc.events}
+    if any(i in known for i in event_ids):
+        return sc
+    for name_set in sc.available_sets:
+        if name_set == sc.event_set:
+            continue
+        alt = load_scenario(scenarios_dir, name, event_set=name_set)
+        if any(i in {e.id for e in alt.events} for i in event_ids):
+            return alt
+    return sc
 
 
 def load_events(path: Path, default_choices: list[str] | None = None) -> list[Event]:

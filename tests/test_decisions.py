@@ -1,6 +1,7 @@
 """Official OpenAI and Gemini Decisions API clients: mocked HTTP only."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -16,9 +17,10 @@ from epochal_pilot.decisions import (
     mock_decisions_transport,
     parse_choice,
 )
-from epochal_pilot.jev import ATOMIC_NOULS, FORECAST_QUESTION
+from epochal_pilot.jev import FORECAST_QUESTION
 from epochal_pilot.net import HTTPError
 from epochal_pilot.providers import LLM_AS_SYSTEM_ONE
+from epochal_pilot.scenario import load_scenario
 from epochal_pilot.structured import OpenAIPredictor, mock_structured_transport
 
 OPTIONS = [
@@ -31,6 +33,8 @@ OPTIONS = [
     "Hike 50 bp",
     "Hike 75+ bp",
 ]
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = load_scenario(ROOT / "scenarios", "fed-rates").domain.question_spec
 
 
 def _openai_body(url, body, headers, bucket):
@@ -42,7 +46,7 @@ def test_openai_decisions_request_shape():
     seen = []
     client = DecisionsClient("openai", "test-key", transport=lambda u, b, h: _openai_body(u, b, h, seen))
     state = {"as_of": "2022-02-15", "rule_analysis": {"bucket": "Hike 25 bp"}}
-    raw = client.decide(model=OPENAI_DECISIONS_MODEL, state=state, options=OPTIONS)
+    raw = client.decide(model=OPENAI_DECISIONS_MODEL, state=state, options=OPTIONS, question_spec=SPEC)
     assert len(seen) == 1
     req = seen[0]
     assert req["url"] == OPENAI_DECISIONS_URL
@@ -56,7 +60,7 @@ def test_openai_decisions_request_shape():
     assert [c["value"] for c in forecast["choices"]] == OPTIONS
     assert all("value" in c and "description" in c for c in forecast["choices"])
     predicates = [q for q in body["questions"] if q["type"] == "predicate"]
-    assert {q["name"] for q in predicates} == set(ATOMIC_NOULS)
+    assert {q["name"] for q in predicates} == set(SPEC.atomics)
     # dict state is sent as official input_json
     content = body["input"][0]["content"]
     types = [part["type"] for part in content]
@@ -69,7 +73,9 @@ def test_openai_decisions_request_shape():
     assert ans["type"] == "choice" and ans["choice"] == "No change"
     assert all("value" in p and "probability" in p for p in ans["probabilities"])
 
-    pred = OpenAIDecisionsPredictor("test-key", "gpt-6-luna", transport=lambda u, b, h: _openai_body(u, b, h, []))
+    pred = OpenAIDecisionsPredictor(
+        "test-key", "gpt-6-luna", question_spec=SPEC, transport=lambda u, b, h: _openai_body(u, b, h, [])
+    )
     result = pred.predict(state, "What will the FOMC do?", OPTIONS)
     assert result.answer == "No change"
     assert result.probabilities["No change"] == 1.0
@@ -82,7 +88,7 @@ def test_gemini_decisions_request_shape():
     seen = []
     client = DecisionsClient("gemini", "test-key", transport=lambda u, b, h: _openai_body(u, b, h, seen))
     state = {"as_of": "2022-02-15"}
-    raw = client.decide(model=GEMINI_DECISIONS_MODEL, state=state, options=OPTIONS)
+    raw = client.decide(model=GEMINI_DECISIONS_MODEL, state=state, options=OPTIONS, question_spec=SPEC)
     req = seen[0]
     assert req["url"] == GEMINI_DECISIONS_URL
     assert "test-key" not in req["url"]
@@ -96,17 +102,29 @@ def test_gemini_decisions_request_shape():
     assert forecast["type"] == "choice"
     assert set(forecast["criteria"]) == set(OPTIONS)
     nouls = {n for n, q in body["questions"].items() if q["type"] == "noul"}
-    assert nouls == set(ATOMIC_NOULS)
+    assert nouls == set(SPEC.atomics)
     assert json.loads(body["input"]) == state
     assert raw["answers"][FORECAST_QUESTION]["choice"] == "No change"
     assert raw["usage"]["total_output_tokens"] == 0
 
-    pred = GeminiDecisionsPredictor("test-key", "gemini-decision-1", transport=mock_decisions_transport)
+    pred = GeminiDecisionsPredictor(
+        "test-key", "gemini-decision-1", question_spec=SPEC, transport=mock_decisions_transport
+    )
     result = pred.predict(state, "q", OPTIONS)
     assert result.answer == "No change"
     assert result.metadata["provider"] == "gemini-decisions"
     assert result.metadata["calibrated_claim"] is True
     assert "test-key" not in repr(client)
+
+
+def test_decide_without_spec_asks_only_the_choice():
+    seen = []
+    client = DecisionsClient("openai", "test-key", transport=lambda u, b, h: _openai_body(u, b, h, seen))
+    client.decide(model=OPENAI_DECISIONS_MODEL, state={"as_of": "2022-02-15"}, options=OPTIONS)
+    predicates = [q for q in seen[0]["body"]["questions"] if q["type"] == "predicate"]
+    assert predicates == []
+    forecast = next(q for q in seen[0]["body"]["questions"] if q["name"] == FORECAST_QUESTION)
+    assert [c["value"] for c in forecast["choices"]] == OPTIONS
 
 
 def test_openai_refusal_raises():
@@ -146,7 +164,7 @@ def test_dry_run_openai_decisions_with_rules_includes_analysis(scenarios_dir, tm
             "--env-file",
             str(tmp_path / "none"),
             "run",
-            "fed-quarterly",
+            "fed-rates",
             "--backend",
             "openai-decisions",
             "--with-rules",
@@ -182,7 +200,7 @@ def test_dry_run_gemini_decisions_and_jev_rules_still_includes_analysis(scenario
             "--env-file",
             str(tmp_path / "none"),
             "run",
-            "fed-quarterly",
+            "fed-rates",
             "--backend",
             "gemini-decisions",
             "--dry-run",
@@ -209,7 +227,7 @@ def test_dry_run_gemini_decisions_and_jev_rules_still_includes_analysis(scenario
             "--env-file",
             str(tmp_path / "none"),
             "run",
-            "fed-quarterly",
+            "fed-rates",
             "--backend",
             "jev-rules",
             "--dry-run",
@@ -237,7 +255,7 @@ def test_missing_openai_key_exits_cleanly(scenarios_dir, tmp_path, capsys, monke
             "--env-file",
             str(tmp_path / "none"),
             "run",
-            "fed-quarterly",
+            "fed-rates",
             "--backend",
             "openai-decisions",
             "--only",

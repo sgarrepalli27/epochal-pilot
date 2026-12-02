@@ -89,22 +89,27 @@ def load_run(run_dir: Path, scenarios_dir: Path | None = None) -> dict:
     rows = read_csv(run_dir / "predictions.csv")
     base = read_csv(run_dir / "baseline_predictions.csv")
     if not base and scenarios_dir and meta.get("scenario"):  # v0.1 runs: rebuild baselines from the scenario
-        from epochal_pilot.scenario import load_scenario
+        from epochal_pilot.scenario import load_scenario_covering
 
         try:
-            sc = load_scenario(Path(scenarios_dir), meta["scenario"])
             ids = list(dict.fromkeys(r["event"] for r in rows))
+            sc = load_scenario_covering(
+                Path(scenarios_dir), meta["scenario"], event_ids=ids, event_set=meta.get("event_set")
+            )
             by = {e.id: e for e in sc.events}
             base = baseline_forecasts([by[i] for i in ids if i in by], sc.baselines)
         except (FileNotFoundError, KeyError, ValueError):
             base = []
     scores, detail = analyse(rows, base, meta.get("cutoff_overrides") or {}, seed=int(meta.get("seed", 0) or 0))
     if scenarios_dir and meta.get("scenario"):
-        from epochal_pilot.scenario import load_scenario
+        from epochal_pilot.scenario import load_scenario_covering
         from epochal_pilot.scoring import direction_summary
 
         try:
-            cfg = load_scenario(Path(scenarios_dir), meta["scenario"]).config
+            ids = list(dict.fromkeys(r["event"] for r in rows))
+            cfg = load_scenario_covering(
+                Path(scenarios_dir), meta["scenario"], event_ids=ids, event_set=meta.get("event_set")
+            ).config
             if cfg.get("directions"):
                 detail["direction"] = direction_summary(rows + base, cfg["directions"], cfg.get("choice_bp"))
         except (FileNotFoundError, KeyError, ValueError):

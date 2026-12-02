@@ -19,7 +19,6 @@ from epochal_pilot.agent import (
     retrieve,
 )
 from epochal_pilot.cache import Budget, BudgetExceeded, Cache
-from epochal_pilot.derived import build_sep_gap
 from epochal_pilot.epochal import Epochal, SearchOptions, fixture_transport
 from epochal_pilot.jev import DEFAULT_MODEL as JEV_DEFAULT_MODEL
 from epochal_pilot.jev import JevClient, build_state, mock_jev_transport, usage_summary
@@ -35,8 +34,7 @@ from epochal_pilot.providers import (
     uses_rules_analysis,
 )
 from epochal_pilot.public_context import load_public_context
-from epochal_pilot.rules import analyse_event, rules_forecast
-from epochal_pilot.scenario import LETTERS, Event, Scenario, load_scenario
+from epochal_pilot.scenario import LETTERS, Event, Scenario, load_scenario, load_scenario_covering
 from epochal_pilot.scoring import analyse, baseline_forecasts, brier, direction_summary, load_user_baseline
 
 DEFAULT_MODELS = {
@@ -208,7 +206,7 @@ def _analyst_key(args) -> str | None:
     return None
 
 
-def _make_predictor(args, model: str, cache, api_key: str | None, *, dry_run: bool):
+def _make_predictor(args, model: str, cache, api_key: str | None, *, dry_run: bool, question_spec=None):
     """Build a System One predictor. ``rules`` is handled in ``_judgment_forecast``."""
     b = args.backend
     if b in {"jev", "jev-rules"}:
@@ -217,12 +215,13 @@ def _make_predictor(args, model: str, cache, api_key: str | None, *, dry_run: bo
             cache=cache,
             transport=mock_jev_transport if dry_run else None,
         )
-        return JevPredictor(client, model)
+        return JevPredictor(client, model, question_spec=question_spec)
     if b == "rules":
         return None
     cls = get_predictor_class(b)
     kwargs: dict = {"api_key": None if dry_run else api_key, "model": model, "cache": cache}
     if b in {"openai-decisions", "gemini-decisions"}:
+        kwargs["question_spec"] = question_spec
         from epochal_pilot.decisions import mock_decisions_transport
 
         if dry_run:
@@ -239,14 +238,35 @@ def _make_predictor(args, model: str, cache, api_key: str | None, *, dry_run: bo
 
 def run(args) -> int:
     config.load_dotenv(args.env_file)
-    chosen, notice = resolve_backend(getattr(args, "backend", None))
+    event_set = getattr(args, "event_set", None) or None
+    try:
+        sc = load_scenario(Path(args.scenarios_dir), args.scenario, event_set=event_set)
+    except FileNotFoundError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    chosen, notice = resolve_backend(
+        getattr(args, "backend", None),
+        has_domain=sc.domain is not None,
+        dry_run=bool(getattr(args, "dry_run", False)),
+    )
+    if not chosen:
+        print(f"error: {notice}", file=sys.stderr)
+        return 2
     args.backend = chosen
     if notice:
         print(notice)
     two = system_two_notice(args.backend)
     if two:
         print(two)
-    sc = load_scenario(Path(args.scenarios_dir), args.scenario)
+    if uses_rules_analysis(args.backend, getattr(args, "with_rules", False)) and sc.domain is None:
+        print(
+            f"error: scenario '{sc.name}' has no domain plugin, so --backend {args.backend} "
+            "cannot run a checklist. Use a predictor without rules "
+            "(for example --backend jev or --backend openrouter), or add plugin/ and "
+            '"domain": "plugin" to scenario.json.',
+            file=sys.stderr,
+        )
+        return 2
     run_mode = getattr(args, "mode", None) or "backtest"
     evs = select_events(sc, args.only, args.limit, run_mode)
     if not evs:
@@ -270,8 +290,10 @@ def run(args) -> int:
         context = "blind"
     elif getattr(args, "context", None):
         context = args.context
+    elif judgment and sc.public_context:
+        context = "public"
     else:
-        context = "public" if judgment else "epochal"
+        context = "epochal"
     pack = None
     sep_pack = None
     if context == "public":
@@ -359,15 +381,15 @@ def run(args) -> int:
         print(f"Context: public-domain pack '{sc.public_context}' ({len(pack.docs)} docs). Epochal requests: 0.")
     elif context == "blind":
         print(
-            "Context: none (blind: as-of date and current range only; "
+            "Context: none (blind: as-of date and scenario fields only; "
             "no documents, derived facts, or rule analysis). Epochal requests: 0."
         )
     if judgment:
         mask = "on" if getattr(args, "mask_dates", False) else "off"
         print(
             f"Pipeline: {args.backend}; --mask-dates {mask}. "
-            "System One predictor; jev-rules / --with-rules = analyse first-release data in code, "
-            "then a Decisions/Jev Choice. rules = the same analysis with no model. "
+            "System One predictor. jev-rules / --with-rules runs this scenario's checklist in code, "
+            "then a Decisions/Jev choice. rules = that checklist with no model. "
             "openai/gemini without -decisions = schema-locked LLM fallback "
             "(not calibration-trained)."
         )
@@ -382,7 +404,14 @@ def run(args) -> int:
             break
         pred = None
         if judgment:
-            pred = _make_predictor(args, model, cache, predictor_key, dry_run=args.dry_run)
+            pred = _make_predictor(
+                args,
+                model,
+                cache,
+                predictor_key,
+                dry_run=args.dry_run,
+                question_spec=getattr(sc.domain, "question_spec", None),
+            )
             if args.backend in {"jev", "jev-rules"} and pred is not None:
                 jev_client = pred.client  # type: ignore[attr-defined]
         for ev in evs:
@@ -421,7 +450,7 @@ def run(args) -> int:
                     options=format_options(shown),
                     letters=letters,
                     context=ctx_text,
-                    derived_facts=_derived_facts(mode, context, ev, as_of, sep_pack, sc.path),
+                    derived_facts=_derived_facts(mode, context, ev, as_of, sep_pack, sc),
                     response_format=RESPONSE_FORMAT.replace("$letters", letters),
                 )
                 prompt = sc.template(mode).safe_substitute(fields)
@@ -536,8 +565,8 @@ def run(args) -> int:
             print(NO_RESULTS.format(why=f" ({stopped})" if stopped else ""))
             return 1
         print(
-            f"Wrote {out_dir / 'forecast.csv'} ({len(rows)} forecast(s), pending). After the quarter ends, add the "
-            f"outcome to scenarios/{sc.name}/events.csv and run: epochal-pilot score {out_dir}"
+            f"Wrote {out_dir / 'forecast.csv'} ({len(rows)} forecast(s), pending). After the event resolves, add the "
+            f"outcome to the scenario and run: epochal-pilot score {out_dir}"
         )
         return 0
 
@@ -560,45 +589,35 @@ def run(args) -> int:
 
 
 def _judgment_forecast(args, ev, as_of, shown, fields, ret, pack, sc, predictor, model, context, llm=None):
-    """Official pipeline (steps 2-4): gather, analyse in code, then a System One predictor."""
+    """Official pipeline (steps 2-4): gather, optional domain analysis, then a System One predictor."""
     include_docs = context != "blind"
     include_rules = uses_rules_analysis(args.backend, getattr(args, "with_rules", False)) and include_docs
-    meetings_path = sc.path / "fomc_meetings.csv"
-    signals = None
-    if include_docs and include_rules:
-        signals = analyse_event(
-            ev=ev,
-            as_of=as_of,
-            pack=pack,
-            meetings_path=meetings_path if meetings_path.is_file() else None,
-            choices=shown,
-        )
+    domain = sc.domain
+    analysis = None
+    if include_docs and include_rules and domain is not None:
+        analysis = domain.analyse(event=ev, as_of=as_of, pack=pack, scenario=sc, choices=shown)
     extra = {"mask_dates": int(bool(getattr(args, "mask_dates", False)))}
-    if signals is not None:
-        extra["rules_bucket"] = signals.bucket
-        extra["rules_expected_bp"] = signals.expected_bp
-        extra["rule_signals"] = json.dumps(signals.as_state())
+    if analysis is not None:
+        extra["rules_bucket"] = analysis.bucket
+        extra["rules_expected_bp"] = analysis.expected_bp
+        extra["rule_signals"] = json.dumps(analysis.state)
     if args.backend == "rules":
-        if signals is None:
-            from datetime import date as _date
-
-            from epochal_pilot.rules import RuleSignals
-
-            signals = RuleSignals(as_of=_date.fromisoformat(as_of[:10]), target=ev.event_date)
-            signals.notes = ["blind or no pack: defaulting to no change"]
-        fc = rules_forecast(signals, shown)
+        if domain is None:
+            raise RuntimeError(f"scenario '{sc.name}' has no domain plugin")
+        fc = analysis.forecast if analysis is not None else domain.forecast_without_documents(ev, as_of, shown)
         return fc, extra
+    extras = domain.state_extras(ev, blind=not include_docs) if domain is not None else {}
     state = build_state(
         as_of=as_of,
         target=ev.event_date.isoformat(),
-        range_at_asof=fields.get("range_at_asof") or "",
         question=ev.question,
-        meetings=fields.get("meetings_in_window") or "",
-        derived_facts=fields.get("derived_facts") or "",
         documents=ret.docs,
-        signals=signals,
         include_docs=include_docs,
         include_rules=include_rules,
+        derived_facts=fields.get("derived_facts") or "",
+        extras=extras,
+        rule_analysis=analysis.state if analysis is not None else None,
+        rules_text=analysis.rules_text if analysis is not None else "",
         max_chars_per_doc=sc.context_chars_per_doc,
     )
     if getattr(args, "mask_dates", False):
@@ -638,21 +657,11 @@ def _judgment_forecast(args, ev, as_of, shown, fields, ret, pack, sc, predictor,
     return fc, extra
 
 
-def _derived_facts(mode: str, context: str, ev: Event, as_of: str, pack, scenario_path: Path) -> str:
-    """SEP-gap and remaining-meeting line for gated, non-blind runs. Empty otherwise (no leakage path)."""
-    if mode != "gated" or context == "blind":
+def _derived_facts(mode: str, context: str, ev: Event, as_of: str, pack, sc: Scenario) -> str:
+    """Domain-supplied facts for gated, non-blind runs. Empty when the scenario has no plugin."""
+    if sc.domain is None:
         return ""
-    meetings = scenario_path / "fomc_meetings.csv"
-    has_sep = pack is not None and any(d.kind == "fomc_sep" for d in pack.docs)
-    if not meetings.is_file() and not has_sep:
-        return ""
-    return build_sep_gap(
-        as_of=as_of,
-        target=ev.event_date,
-        range_at_asof=(ev.extra.get("range_at_asof") or ""),
-        pack=pack,
-        meetings=meetings if meetings.is_file() else None,
-    ).text
+    return sc.domain.derived_facts(event=ev, as_of=as_of, pack=pack, scenario=sc, mode=mode, context=context)
 
 
 def _print_spend(args, uses_epochal: bool, budget: Budget, cache_root: Path, jev_client=None) -> None:
@@ -699,7 +708,7 @@ def write_live(out_dir: Path, sc: Scenario, rows: list[dict], meta: dict) -> Non
             f"| {r['event']} | {r['as_of'][:10]} | {by_id[r['event']].event_date} | {r['model']} | "
             f"{r['answer'] or '(abstain)'} | {probs.get(r['answer'], 0.0):.2f} |"
         )
-    L += ["", f"Score it after the quarter ends: `epochal-pilot score {out_dir}`.", ""]
+    L += ["", f"Score it after the event resolves: `epochal-pilot score {out_dir}`.", ""]
     (out_dir / "summary.md").write_text("\n".join(L), encoding="utf-8")
 
 
@@ -715,9 +724,14 @@ def cmd_score(args) -> int:
     if not fpath.is_file():
         raise FileNotFoundError(f"{run_dir}: no forecast.csv (score is for `run --mode live` folders)")
     meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
-    sc = load_scenario(Path(args.scenarios_dir), meta["scenario"])
-    by_id = {e.id: e for e in sc.events}
     rows = read_csv(fpath)
+    sc = load_scenario_covering(
+        Path(args.scenarios_dir),
+        meta["scenario"],
+        event_ids=[r["event"] for r in rows],
+        event_set=meta.get("event_set"),
+    )
+    by_id = {e.id: e for e in sc.events}
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     scored, pending = [], []
     for r in rows:
@@ -737,7 +751,7 @@ def cmd_score(args) -> int:
         waits = sorted({by_id[r["event"]].event_date.isoformat() for r in pending if r["event"] in by_id})
         print(
             f"{len(pending)} forecast(s) still pending (resolve after {', '.join(waits)}). Add the outcome to "
-            f"scenarios/{sc.name}/events.csv (or rebuild it with the scenario's tool) and re-run this command."
+            f"{sc.events_file} (or rebuild it with the scenario's tool) and re-run this command."
         )
     if not scored:
         print("No results yet: every forecast in this folder is still pending, so there is nothing to score.")
@@ -763,6 +777,7 @@ def build_manifest(sc, args, lead, budget, models, modes, shuffle, context, opts
     """run.json: what ran, on which code and data, with which settings. Never any key."""
     return {
         "scenario": sc.name,
+        "event_set": sc.event_set,
         "models": models,
         "backend": "mock" if args.dry_run else args.backend,
         "model_params": llm.params(),

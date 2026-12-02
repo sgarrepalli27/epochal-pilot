@@ -28,6 +28,8 @@ epochal-pilot run my-scenario --dry-run
 | `baselines` | `{}` | See below |
 | `context_chars_per_doc` | 3000 | Characters of each context document shown to the model |
 | `directions` / `choice_bp` | none | Map each choice to `down`/`hold`/`up` and to a size in bp: adds direction accuracy and mean abs. error |
+| `domain` | none | Folder under the scenario (usually `plugin`) whose `__init__.py` defines `DOMAIN` |
+| `default_set` / `sets` | none | Named calendars inside one scenario. `run` uses `default_set` unless you pass `--set` |
 
 ### Baselines
 
@@ -84,6 +86,48 @@ Python `string.Template` syntax. Variables:
 document of each kind with `published` strictly before the as-of date. Ship only material you may
 redistribute (for example US-government works) and never anything returned by Epochal.
 
+## Event sets (optional)
+
+One scenario can hold more than one calendar. Shared keys stay at the top of `scenario.json`.
+Each calendar is an overlay under `sets`. Paths are relative to the scenario folder, so a public
+pack can live in a subfolder.
+
+```json
+{
+  "description": "One business question.",
+  "domain": "plugin",
+  "default_set": "quarterly",
+  "sets": {
+    "quarterly": {
+      "events": "quarterly/events.csv",
+      "lead_days": 45,
+      "public_context": "quarterly/public_context"
+    },
+    "meetings": {"events": "meetings/events.csv", "lead_days": 7}
+  }
+}
+```
+
+`epochal-pilot run <name> --set meetings` selects a calendar. `validate` checks every calendar
+unless you pass `--set`. Runs record `event_set`, and `score` / `report` reload the calendar that
+contains the saved event ids when an older manifest omitted it.
+
+## Domain plugin (optional)
+
+The core does not know the business. It gates context at T, calls a predictor, and scores.
+A plugin is the code only that scenario needs: derived facts, a checklist, and how the decision
+question is worded.
+
+1. Add `plugin/__init__.py` that defines `DOMAIN`.
+2. Set `"domain": "plugin"` in `scenario.json`.
+3. Implement `derived_facts`, `analyse`, `forecast_without_documents`, and `state_extras`,
+   and set `rules_text` and `question_spec` (`instructions`, `criteria`, `atomics`).
+
+`--backend rules` and `--backend jev-rules` need that plugin. A scenario without one still runs
+with `--backend jev`, `openai-decisions`, `gemini-decisions`, or a System Two backend.
+`epochal-pilot new` scaffolds that shape. `scenarios/fed-rates/plugin` is a full plugin, and
+`scenarios/future-leak` is the example with no plugin.
+
 ## Checklist
 
 - [ ] Outcomes verified against the `source_url`, using public data only
@@ -99,4 +143,5 @@ Leave `outcome` blank and set `status` to `live`. `run <scenario> --mode live` f
 and writes `forecast.csv` (timestamped, status `pending`) instead of scores. Once the outcome is known,
 fill it in and run `epochal-pilot score <that run folder>` (or `score --latest`): it marks each forecast
 `resolved`, scores it with the usual stack and writes `predictions.csv`, `scores.csv` and the report.
-See `scenarios/fed-quarterly` for a full example with a rolling as-of calendar.
+See `scenarios/fed-rates` for a full example: two calendars, a rolling as-of date, a public pack,
+and a domain plugin. See `scenarios/future-leak` for a scenario with no plugin.

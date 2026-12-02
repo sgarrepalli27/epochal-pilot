@@ -28,7 +28,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCEN = ROOT / "scenarios" / "fed-rates"
+SCEN = ROOT / "scenarios" / "fed-rates" / "meetings"
 OUT = SCEN / "public_context"
 FED = "https://www.federalreserve.gov"
 BLS = "https://www.bls.gov"

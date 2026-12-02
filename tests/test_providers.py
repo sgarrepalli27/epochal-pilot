@@ -27,6 +27,18 @@ def test_default_is_rules_without_typesafe_key(monkeypatch):
     assert "azure" not in notice.lower()
 
 
+def test_scenario_without_domain_does_not_default_to_the_checklist(monkeypatch):
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    backend, notice = resolve_backend(None, has_domain=False)
+    assert backend == ""
+    assert notice and "no domain plugin" in notice and "TYPESAFE_API_KEY" in notice
+    dry, dry_note = resolve_backend(None, has_domain=False, dry_run=True)
+    assert dry == "openrouter" and dry_note and "mock model" in dry_note
+    monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+    live, live_note = resolve_backend(None, has_domain=False)
+    assert live == "jev" and live_note and "checklist is skipped" in live_note
+
+
 def test_explicit_backend_wins(monkeypatch):
     monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
     backend, notice = resolve_backend("openai-decisions")

@@ -1,4 +1,4 @@
-"""fed-quarterly: answer key, rolling as-of calendar, no-leak public pack, live mode, report fixes."""
+"""fed-rates: answer key, rolling as-of calendar, no-leak public pack, live mode, report fixes."""
 
 import csv
 import importlib.util
@@ -22,7 +22,7 @@ from epochal_pilot.scoring import direction_summary
 from epochal_pilot.validate import validate_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
-SCEN = ROOT / "scenarios" / "fed-quarterly"
+SCEN = ROOT / "scenarios" / "fed-rates" / "quarterly"
 
 
 def _tool():
@@ -106,7 +106,7 @@ def test_alfred_summary_is_first_release_math():
 
 
 def test_scenario_loads_with_fixed_as_of_and_tags(scenarios_dir):
-    sc = load_scenario(scenarios_dir, "fed-quarterly")
+    sc = load_scenario(scenarios_dir, "fed-rates")
     by = {e.id: e for e in sc.events}
     e = by["fq_2016q1"]
     assert e.fixed_as_of == date(2016, 2, 15)
@@ -121,7 +121,7 @@ def test_scenario_loads_with_fixed_as_of_and_tags(scenarios_dir):
 
 
 def test_public_pack_never_leaks(scenarios_dir):
-    sc = load_scenario(scenarios_dir, "fed-quarterly")
+    sc = load_scenario(scenarios_dir, "fed-rates")
     pack = load_public_context(sc.path, sc.public_context)
     assert pack is not None
     assert not pack.leak_check({e.id: e.as_of(sc.lead_days) for e in sc.events})
@@ -141,7 +141,7 @@ def test_public_pack_never_leaks(scenarios_dir):
 
 
 def test_validate_fed_quarterly(scenarios_dir):
-    errors, _warnings, info = validate_scenario(scenarios_dir, "fed-quarterly", today=date(2026, 11, 26))
+    errors, _warnings, info = validate_scenario(scenarios_dir, "fed-rates", today=date(2026, 11, 26))
     assert errors == []
     assert info["events"] == 44 and info["live"] == 1 and "turning-point" in info["tags"]
 
@@ -176,7 +176,7 @@ def _cli(scenarios_dir, tmp_path, *args):
 
 def test_dry_run_public_backtest(scenarios_dir, tmp_path, capsys):
     out = tmp_path / "runs" / "bt"
-    rc = _cli(scenarios_dir, tmp_path, "run", "fed-quarterly", "--dry-run", "--context", "public", "--out", str(out))
+    rc = _cli(scenarios_dir, tmp_path, "run", "fed-rates", "--dry-run", "--context", "public", "--out", str(out))
     text = capsys.readouterr().out
     assert rc == 0 and "Epochal requests: 0 (public context)" not in text and "Dry run:" in text
     rows = _read(out / "predictions.csv")
@@ -190,7 +190,7 @@ def test_turning_points_estimate_is_ten_requests(scenarios_dir, tmp_path, capsys
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "openrouter",
         "--only",
@@ -205,7 +205,7 @@ def test_live_forecast_then_score(scenarios_dir, tmp_path, capsys):
     runs = tmp_path / "runs"
     out = runs / "live1"
     rc = _cli(
-        scenarios_dir, tmp_path, "run", "fed-quarterly", "--mode", "live", "--dry-run", "--context", "public",
+        scenarios_dir, tmp_path, "run", "fed-rates", "--mode", "live", "--dry-run", "--context", "public",
         "--out", str(out),
     )  # fmt: skip
     assert rc == 0
@@ -219,8 +219,8 @@ def test_live_forecast_then_score(scenarios_dir, tmp_path, capsys):
     assert "still pending" in capsys.readouterr().out
     # Resolve it in a copy of the scenario (as a maintainer would after 31 Dec), then score.
     sdir = tmp_path / "scen"
-    shutil.copytree(SCEN, sdir / "fed-quarterly")
-    ev_path = sdir / "fed-quarterly" / "events.csv"
+    shutil.copytree(ROOT / "scenarios" / "fed-rates", sdir / "fed-rates")
+    ev_path = sdir / "fed-rates" / "quarterly" / "events.csv"
     evs = _read(ev_path)
     for r in evs:
         if r["id"] == "fq_2026q4":
@@ -234,7 +234,7 @@ def test_live_forecast_then_score(scenarios_dir, tmp_path, capsys):
     pred = _read(out / "predictions.csv")
     assert pred[0]["outcome"] == "No change" and pred[0]["brier"] != ""
     # Nothing left to forecast in live mode once resolved.
-    assert _cli(sdir, tmp_path, "run", "fed-quarterly", "--mode", "live", "--dry-run", "--context", "public") == 1
+    assert _cli(sdir, tmp_path, "run", "fed-rates", "--mode", "live", "--dry-run", "--context", "public") == 1
     assert "Nothing to forecast" in capsys.readouterr().err
 
 
@@ -267,7 +267,7 @@ def test_no_results_message_instead_of_empty_table(scenarios_dir, tmp_path, caps
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "openrouter",
         "--dry-run",
@@ -297,7 +297,7 @@ def test_prompt_shows_no_answer_columns(scenarios_dir, tmp_path, monkeypatch):
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "openrouter",
         "--dry-run",

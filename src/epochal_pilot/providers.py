@@ -128,26 +128,49 @@ def load_extra_providers() -> str | None:
     return mod
 
 
-def resolve_backend(explicit: str | None) -> tuple[str, str | None]:
-    """Pick the predictor. Explicit ``--backend`` always wins (backward compatible).
+def resolve_backend(explicit: str | None, *, has_domain: bool = True, dry_run: bool = False) -> tuple[str, str | None]:
+    """Pick the predictor. Explicit ``--backend`` always wins.
 
-    Otherwise: TypeSafe Jev-rules if ``TYPESAFE_API_KEY`` is set, else the ``rules``
-    checklist plus a message on how to enable Jev and the other System One options.
+    A scenario with a domain plugin defaults to ``jev-rules`` when ``TYPESAFE_API_KEY`` is set,
+    otherwise the no-model checklist. A scenario with no plugin has no checklist: a dry run uses
+    the mock model, a live run with a TypeSafe key uses ``jev``, and anything else must pass
+    ``--backend``. An empty backend means the caller should print the notice and stop.
     """
     from epochal_pilot import config
 
     if explicit:
         return explicit, None
-    if (os.environ.get(config.TYPESAFE_KEY_ENV) or "").strip():
-        return "jev-rules", "Default predictor: jev-rules (TypeSafe System One)."
-    notice = (
-        "No TYPESAFE_API_KEY set; using --backend rules (deterministic checklist, no model).\n"
-        "To enable TypeSafe Jev, the recommended System One predictor: add TYPESAFE_API_KEY to .env\n"
-        "  (see https://docs.typesafe.ai) and re-run, or pass --backend jev-rules.\n"
-        "Other official System One Decisions APIs: --backend openai-decisions or --backend gemini-decisions.\n"
-        "Schema-locked LLM fallback (not calibration-trained): --backend openai or --backend gemini."
+    has_key = bool((os.environ.get(config.TYPESAFE_KEY_ENV) or "").strip())
+    if has_domain:
+        if has_key:
+            return "jev-rules", "Default predictor: jev-rules (TypeSafe System One)."
+        return (
+            "rules",
+            "No TYPESAFE_API_KEY set; using --backend rules (deterministic checklist, no model).\n"
+            "To enable TypeSafe Jev, the recommended System One predictor: add TYPESAFE_API_KEY to .env\n"
+            "  (see https://docs.typesafe.ai) and re-run, or pass --backend jev-rules.\n"
+            "Other official System One Decisions APIs: --backend openai-decisions or --backend gemini-decisions.\n"
+            "Schema-locked LLM fallback (not calibration-trained): --backend openai or --backend gemini.",
+        )
+    if dry_run:
+        return (
+            "openrouter",
+            "This scenario has no domain plugin, so there is no checklist. "
+            "Dry run uses the mock model (--backend openrouter).",
+        )
+    if has_key:
+        return (
+            "jev",
+            "Default predictor: jev (TypeSafe System One). "
+            "This scenario has no domain plugin, so the checklist is skipped.",
+        )
+    return (
+        "",
+        "This scenario has no domain plugin, so there is no checklist, and TYPESAFE_API_KEY is not set.\n"
+        "Pass a predictor, for example --backend jev, openai-decisions, gemini-decisions, "
+        "openrouter, anthropic, ollama, or claude-cli.\n"
+        'Or add plugin/ and "domain": "plugin" if this scenario has a checklist.',
     )
-    return "rules", notice
 
 
 def uses_rules_analysis(backend: str, with_rules: bool) -> bool:
@@ -196,17 +219,20 @@ class JevPredictor(Predictor):
     role = ROLE_SYSTEM_ONE
     label = "TypeSafe Jev (System One Choice)"
 
-    def __init__(self, client, model: str):
+    def __init__(self, client, model: str, question_spec=None):
         self.client = client
         self.model = model
+        self.question_spec = question_spec
 
     def __repr__(self) -> str:
         return f"JevPredictor(model={self.model!r}, client={self.client!r})"
 
     def predict(self, state: Any, question: str, options: list[str]) -> PredictResult:
+        from epochal_pilot.domain import generic_spec
         from epochal_pilot.jev import atomic_judgments, forecast_from_choice, forecast_questions
 
-        resp = self.client.system_one(model=self.model, state=state, questions=forecast_questions(options))
+        spec = self.question_spec or generic_spec(options)
+        resp = self.client.system_one(model=self.model, state=state, questions=forecast_questions(options, spec))
         fc = forecast_from_choice(resp, options)
         meta = {
             "provider": "jev",
@@ -215,7 +241,7 @@ class JevPredictor(Predictor):
             "input_tokens": resp.input_tokens,
             "output_tokens": resp.output_tokens,
             "confidence": (resp.answers.get("forecast") or {}).get("confidence"),
-            "judgments": atomic_judgments(resp),
+            "judgments": atomic_judgments(resp, spec.atomics),
         }
         return PredictResult(
             probabilities=dict(fc.probabilities),
