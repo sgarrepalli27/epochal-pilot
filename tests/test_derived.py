@@ -4,22 +4,21 @@ from datetime import date
 from pathlib import Path
 
 from epochal_pilot.cli import main
-from epochal_pilot.derived import (
-    build_sep_gap,
-    count_meetings,
-    fmt_bp,
-    fmt_rate,
-    implied_25bp_moves,
-    load_meeting_dates,
-    parse_range_midpoint,
-    parse_sep_median_funds_rates,
-)
 from epochal_pilot.public_context import load_public_context
 from epochal_pilot.scenario import load_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
-SCEN = ROOT / "scenarios" / "fed-quarterly"
+SCEN = ROOT / "scenarios" / "fed-rates" / "quarterly"
 MEETINGS = SCEN / "fomc_meetings.csv"
+_derived = load_scenario(ROOT / "scenarios", "fed-rates").domain.derived
+build_sep_gap = _derived.build_sep_gap
+count_meetings = _derived.count_meetings
+fmt_bp = _derived.fmt_bp
+fmt_rate = _derived.fmt_rate
+implied_25bp_moves = _derived.implied_25bp_moves
+load_meeting_dates = _derived.load_meeting_dates
+parse_range_midpoint = _derived.parse_range_midpoint
+parse_sep_median_funds_rates = _derived.parse_sep_median_funds_rates
 
 
 def _pack():
@@ -159,7 +158,7 @@ def test_public_prompt_includes_derived_line(scenarios_dir, tmp_path, monkeypatc
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "openrouter",
         "--dry-run",
@@ -194,7 +193,7 @@ def test_no_context_is_blind_and_costs_zero(scenarios_dir, tmp_path, capsys, mon
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--backend",
         "openrouter",
         "--dry-run",
@@ -225,7 +224,7 @@ def test_no_context_overrides_epochal_and_needs_no_key(scenarios_dir, tmp_path, 
         scenarios_dir,
         tmp_path,
         "run",
-        "fed-quarterly",
+        "fed-rates",
         "--dry-run",
         "--context",
         "epochal",
@@ -255,7 +254,7 @@ def test_fed_rates_prompt_is_unchanged_by_sep_gap(scenarios_dir, tmp_path, monke
         return real(model, prompt)
 
     monkeypatch.setattr(runner, "mock_transport", spy)
-    sc = load_scenario(scenarios_dir, "fed-rates")
+    sc = load_scenario(scenarios_dir, "fed-rates", event_set="meetings")
     eid = sc.events[0].id
     assert (
         _cli(
@@ -263,6 +262,8 @@ def test_fed_rates_prompt_is_unchanged_by_sep_gap(scenarios_dir, tmp_path, monke
             tmp_path,
             "run",
             "fed-rates",
+            "--set",
+            "meetings",
             "--backend",
             "openrouter",
             "--dry-run",

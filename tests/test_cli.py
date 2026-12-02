@@ -49,6 +49,8 @@ def test_estimate_needs_no_keys(scenarios_dir, tmp_path, capsys):
             str(tmp_path / "none"),
             "run",
             "fed-rates",
+            "--set",
+            "meetings",
             "--backend",
             "openrouter",
             "--estimate",
@@ -70,6 +72,8 @@ def test_dry_run_end_to_end(scenarios_dir, tmp_path, capsys):
             str(tmp_path / "none"),
             "run",
             "fed-rates",
+            "--set",
+            "meetings",
             "--backend",
             "openrouter",
             "--dry-run",
@@ -93,6 +97,55 @@ def test_dry_run_end_to_end(scenarios_dir, tmp_path, capsys):
     assert meta["dry_run"] and meta["lead_days"] == 7 and meta["environment"]["version"] == __version__
     assert meta["hashes"]["events_sha256"] and meta["epochal_ledger"]["searches_new"] == 3
     assert "key" not in json.dumps(meta).lower()
+
+
+def test_rules_backend_requires_a_domain(scenarios_dir, tmp_path, capsys):
+    rc = main(
+        [
+            "--scenarios-dir",
+            str(scenarios_dir),
+            "--cache-dir",
+            str(tmp_path / "c"),
+            "--env-file",
+            str(tmp_path / "none"),
+            "run",
+            "future-leak",
+            "--backend",
+            "rules",
+            "--dry-run",
+            "--limit",
+            "1",
+        ]
+    )
+    err = capsys.readouterr().err
+    assert rc == 2 and "no domain plugin" in err
+
+
+def test_dry_run_without_a_domain_uses_the_mock_model(scenarios_dir, tmp_path, capsys):
+    out = tmp_path / "o"
+    rc = main(
+        [
+            "--scenarios-dir",
+            str(scenarios_dir),
+            "--cache-dir",
+            str(tmp_path / "c"),
+            "--env-file",
+            str(tmp_path / "none"),
+            "run",
+            "future-leak",
+            "--dry-run",
+            "--limit",
+            "1",
+            "--out",
+            str(out),
+        ]
+    )
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err
+    assert "no domain plugin" in captured.out and "mock model" in captured.out
+    meta = json.loads((out / "run.json").read_text(encoding="utf-8"))
+    assert meta["backend"] == "mock" and meta["event_set"] is None
+    assert len(_read(out / "predictions.csv")) == 2  # gated and ungated
 
 
 def test_dry_run_future_leak_both_modes(scenarios_dir, tmp_path):

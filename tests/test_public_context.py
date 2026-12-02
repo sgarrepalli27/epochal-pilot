@@ -5,7 +5,7 @@ from epochal_pilot.scenario import load_scenario
 
 
 def _pack(scenarios_dir) -> PublicContext:
-    sc = load_scenario(scenarios_dir, "fed-rates")
+    sc = load_scenario(scenarios_dir, "fed-rates", event_set="meetings")
     pack = load_public_context(sc.path, sc.public_context)
     assert pack is not None
     return pack
@@ -24,7 +24,7 @@ def test_pack_ships_four_kinds_with_sources(scenarios_dir):
 
 def test_every_event_gets_only_docs_before_as_of(scenarios_dir):
     """The leak check: for every event and several lead times, every doc predates the as-of date."""
-    sc = load_scenario(scenarios_dir, "fed-rates")
+    sc = load_scenario(scenarios_dir, "fed-rates", event_set="meetings")
     pack = _pack(scenarios_dir)
     for lead in (1, 7, 28):
         problems = pack.leak_check({e.id: e.as_of(lead) for e in sc.events})
@@ -39,7 +39,7 @@ def test_every_event_gets_only_docs_before_as_of(scenarios_dir):
 
 
 def test_default_lead_has_all_kinds(scenarios_dir):
-    sc = load_scenario(scenarios_dir, "fed-rates")
+    sc = load_scenario(scenarios_dir, "fed-rates", event_set="meetings")
     pack = _pack(scenarios_dir)
     assert pack.leak_check({e.id: e.as_of(sc.lead_days) for e in sc.events}) == []
 

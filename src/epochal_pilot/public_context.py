@@ -1,9 +1,10 @@
 """Public-domain context packs: dated US-government documents shipped with a scenario.
 
-A pack lives in ``scenarios/<name>/public_context/`` as ``index.json`` plus ``docs/*.md``. For an event,
-the agent gets the most recent document of each kind whose public release date is strictly before
-the as-of date. Nothing else is ever selected, so the leak check is structural, and ``validate``
-re-checks it for every event.
+A pack lives at the ``public_context`` path in scenario.json, relative to the scenario folder
+(often ``public_context/``, or a subfolder such as ``quarterly/public_context/``). It is
+``index.json`` plus ``docs/*.md``. For an event, the agent gets the most recent document of each
+kind whose public release date is strictly before the as-of date. Nothing else is ever selected,
+so the leak check is structural, and ``validate`` re-checks it for every event.
 
 Using a pack costs zero Epochal requests: it is the baseline that shows what the time-gated web adds.
 """
